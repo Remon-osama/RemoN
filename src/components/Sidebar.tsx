@@ -1,6 +1,7 @@
 import {
   Archive,
   BookOpen,
+  Bot,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -17,17 +18,20 @@ import {
   Mic,
   MoreHorizontal,
   PanelLeftClose,
-  Plus,
+  RefreshCw,
   Search,
   Settings,
+  Sparkles,
   Star,
   Trash2,
-  X,
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { LANGUAGE_LABELS, useTranslations, type AppLanguage } from '../i18n/translations';
 import { useAppStore } from '../store/useAppStore';
 import type { Folder } from '../types/remonote';
+import { buildHighYieldHierarchy } from '../utils/highYieldEngine';
+import { formatKeyCombo } from '../utils/shortcuts';
+import { isCardDue, normalizeFlashcard } from '../utils/spacedRepetition';
 
 const FOLDER_ICONS = ['📁', '🏥', '🫀', '🧠', '💊', '🩺', '🦴', '🧬', '⚡', '📈', '🔬', '📋'];
 const FOLDER_COLORS = ['#2563EB', '#DC2626', '#16A34A', '#9333EA', '#EA580C', '#0891B2', '#4B5563'];
@@ -40,6 +44,8 @@ export const Sidebar: React.FC = () => {
     settings,
     activeView,
     activeNoteId,
+    highYieldCacheByNote,
+    highYieldOverrides,
     setActiveView,
     openNote,
     createNote,
@@ -53,10 +59,12 @@ export const Sidebar: React.FC = () => {
     updateSettings,
     setGlobalSearchOpen,
     setCommandPaletteOpen,
-    setSmartCollectionModalOpen,
-    deleteSmartCollection,
+    rebuildHighYieldIndex,
     startLectureNote,
     setSettingsOpen,
+    aiDrawerOpen,
+    openAiAssistant,
+    requestLiveAiContextCapture,
   } = useAppStore();
 
   const t = useTranslations(settings.language);
@@ -116,6 +124,25 @@ export const Sidebar: React.FC = () => {
     () => activeNotes.filter((n) => n.isFavorite).length,
     [activeNotes]
   );
+
+  const highYieldSubjects = useMemo(
+    () => buildHighYieldHierarchy(notes, folders, highYieldCacheByNote, highYieldOverrides),
+    [notes, folders, highYieldCacheByNote, highYieldOverrides]
+  );
+  const highYieldTotalCount = useMemo(
+    () => highYieldSubjects.reduce((sum, s) => sum + s.entryCount, 0),
+    [highYieldSubjects]
+  );
+
+  const dueFlashcardCount = useMemo(() => {
+    const now = Date.now();
+    return flashcards.filter((c) => isCardDue(normalizeFlashcard(c, notes, folders), now)).length;
+  }, [flashcards, notes, folders]);
+
+  const aiShortcutLabel = useMemo(() => {
+    const found = (settings.commandShortcuts || []).find((c) => c.id === 'openAiAssistant');
+    return found ? formatKeyCombo(found.keyCombo) : 'Alt+G';
+  }, [settings.commandShortcuts]);
 
   if (settings.sidebarCollapsed) return null;
 
@@ -385,6 +412,25 @@ export const Sidebar: React.FC = () => {
             <Search className="w-3 h-3 text-blue-600" /> Full Search
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (activeNoteId) requestLiveAiContextCapture('ai');
+            else openAiAssistant({ context: null });
+          }}
+          className={`w-full py-1.5 px-2.5 rounded-lg border text-[11px] font-medium flex items-center justify-between transition-colors ${
+            aiDrawerOpen
+              ? 'border-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300'
+              : 'border-neutral-200 dark:border-neutral-700/80 bg-white/75 dark:bg-neutral-900/50 text-neutral-700 dark:text-neutral-300 hover:bg-white dark:hover:bg-neutral-800'
+          }`}
+        >
+          <span className="flex items-center gap-1.5 truncate">
+            <Bot className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            <span className="truncate">{t.aiAssistant}</span>
+          </span>
+          <kbd className="text-[10px] font-mono opacity-65 shrink-0">{aiShortcutLabel}</kbd>
+        </button>
       </div>
 
       {/* Scrollable Navigation */}
@@ -440,7 +486,15 @@ export const Sidebar: React.FC = () => {
           >
             <Layers className="w-3.5 h-3.5 shrink-0" />
             <span className="flex-1 text-left truncate">{t.flashcards}</span>
-            <span className="text-[11px] text-neutral-400 tabular-nums">{flashcards.length}</span>
+            <span className="text-[11px] text-neutral-400 tabular-nums">
+              {dueFlashcardCount > 0 ? (
+                <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                  {dueFlashcardCount} due
+                </span>
+              ) : (
+                flashcards.length
+              )}
+            </span>
           </button>
           <button
             type="button"
@@ -452,51 +506,55 @@ export const Sidebar: React.FC = () => {
           </button>
         </div>
 
-        {/* Smart Collections */}
+        {/* HIGH-YIELD NOTES */}
         <div>
           <div className="px-2.5 pb-1 flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-neutral-400 dark:text-neutral-500">
-              {t.smartCollections}
+            <span className="text-[11px] font-semibold tracking-wide text-neutral-400 dark:text-neutral-500">
+              {t.highYieldNotes}
             </span>
             <button
               type="button"
-              onClick={() => setSmartCollectionModalOpen(true)}
-              title={t.newCollection}
+              onClick={rebuildHighYieldIndex}
+              title={t.rebuildHighYield}
               className="p-1 rounded text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-200/60 dark:hover:bg-neutral-800"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <RefreshCw className="w-3 h-3" />
             </button>
           </div>
           <div className="space-y-0.5">
-            {(settings.smartCollections || []).map((sc) => (
-              <div
-                key={sc.id}
-                className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
-                  activeView.type === 'smart-collection' &&
-                  activeView.collectionId === sc.id &&
-                  !activeNoteId
-                    ? 'bg-white dark:bg-[#232730] text-neutral-900 dark:text-neutral-100 font-semibold shadow-xs'
-                    : 'text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200/60 dark:hover:bg-neutral-800/60'
-                }`}
-                onClick={() => setActiveView({ type: 'smart-collection', collectionId: sc.id })}
-              >
-                <span className="text-xs shrink-0">{sc.icon}</span>
-                <span className="flex-1 text-left truncate">{sc.name}</span>
-                {!sc.id.startsWith('sc-') && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      deleteSmartCollection(sc.id);
-                    }}
-                    className="opacity-0 group-hover:opacity-100 p-0.5 text-neutral-400 hover:text-red-500"
-                    title="Delete collection"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            ))}
+            <button
+              type="button"
+              onClick={() => setActiveView({ type: 'high-yield' })}
+              className={navItemClass(
+                activeView.type === 'high-yield' && !activeView.subject && !activeNoteId
+              )}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+              <span className="flex-1 text-left truncate">{t.allHighYield}</span>
+              <span className="text-[11px] text-neutral-400 tabular-nums">
+                {highYieldTotalCount}
+              </span>
+            </button>
+            {highYieldSubjects.map((subj) => {
+              const isSelected =
+                activeView.type === 'high-yield' &&
+                activeView.subject?.toLowerCase() === subj.name.toLowerCase() &&
+                !activeNoteId;
+              return (
+                <button
+                  key={subj.id}
+                  type="button"
+                  onClick={() => setActiveView({ type: 'high-yield', subject: subj.name })}
+                  className={navItemClass(isSelected)}
+                >
+                  <span className="text-xs shrink-0">{subj.icon}</span>
+                  <span className="flex-1 text-left truncate">{subj.name}</span>
+                  <span className="text-[11px] text-neutral-400 tabular-nums">
+                    {subj.entryCount}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 

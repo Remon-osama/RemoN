@@ -3,10 +3,12 @@ import {
   Bold,
   Highlighter,
   Italic,
+  Layers,
   Link as LinkIcon,
   MessageSquarePlus,
   Paintbrush,
   Palette,
+  Sparkles,
   Underline as UnderlineIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -18,6 +20,8 @@ interface Props {
   onCopyFormat: () => void;
   formatPainterActive: boolean;
   onAddComment: (quote: string, commentText: string) => void;
+  onAskAi?: () => void;
+  onGenerateFlashcard?: () => void;
   copiedStyle?: CopiedFormatStyle | null;
 }
 
@@ -43,6 +47,8 @@ export function FloatingSelectionToolbar({
   onCopyFormat,
   formatPainterActive,
   onAddComment,
+  onAskAi,
+  onGenerateFlashcard,
 }: Props) {
   const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
   const [openMenu, setOpenMenu] = useState<'color' | 'highlight' | 'link' | 'comment' | null>(null);
@@ -239,6 +245,32 @@ export function FloatingSelectionToolbar({
         >
           <Paintbrush className="w-3.5 h-3.5" />
         </button>
+
+        {(onAskAi || onGenerateFlashcard) && (
+          <div className="w-px h-4 bg-neutral-200 dark:bg-neutral-700 mx-0.5" />
+        )}
+
+        {onAskAi && (
+          <button
+            type="button"
+            onClick={onAskAi}
+            className="px-1.5 py-1 rounded text-[11px] font-medium flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 whitespace-nowrap"
+            title="Ask Gemini AI about selection (Alt+G)"
+          >
+            <Sparkles className="w-3 h-3" /> Ask AI
+          </button>
+        )}
+
+        {onGenerateFlashcard && (
+          <button
+            type="button"
+            onClick={onGenerateFlashcard}
+            className="px-1.5 py-1 rounded text-[11px] font-medium flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 whitespace-nowrap"
+            title="Generate Medical Flashcard with AI (Alt+F)"
+          >
+            <Layers className="w-3 h-3" /> Flashcard
+          </button>
+        )}
       </div>
 
       {/* Sub-popovers */}

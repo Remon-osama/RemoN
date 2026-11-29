@@ -1,16 +1,18 @@
 import { AlertTriangle, PanelLeftOpen } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { AiAssistantDrawer } from './components/AiAssistantDrawer';
+import { AiFlashcardGeneratorModal } from './components/AiFlashcardGeneratorModal';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { FlashcardStudio } from './components/FlashcardStudio';
 import { FolderDashboard } from './components/FolderDashboard';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
+import { HighYieldNotesView } from './components/HighYieldNotesView';
 import { KnowledgeGraphView } from './components/KnowledgeGraphView';
 import { NoteEditorCanvas } from './components/NoteEditorCanvas';
 import { NoteTabsBar } from './components/NoteTabsBar';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
-import { SmartCollectionModal } from './components/SmartCollectionModal';
 import { useAppStore } from './store/useAppStore';
 import { eventMatchesCombo } from './utils/shortcuts';
 import { bilingualSpellchecker } from './utils/spellchecker';
@@ -34,10 +36,14 @@ export default function App() {
     reopenLastClosedTab,
     startLectureNote,
     updateSettings,
+    toggleRibbon,
     createAutoBackupNow,
     recoveryCheckpoint,
     recoverFromCheckpoint,
     dismissRecoveryCheckpoint,
+    openAiAssistant,
+    openFlashcardGenerator,
+    requestLiveAiContextCapture,
   } = useAppStore();
 
   const splitContainerRef = useRef<HTMLDivElement>(null);
@@ -90,6 +96,20 @@ export default function App() {
             setActiveView({ type: 'graph' });
           } else if (cmd.id === 'reopenClosedTab') {
             reopenLastClosedTab();
+          } else if (cmd.id === 'toggleRibbon') {
+            toggleRibbon();
+          } else if (cmd.id === 'openAiAssistant') {
+            const hasOpenNote = Boolean(
+              activeNoteId && notes.some((n) => n.id === activeNoteId && !n.isTrashed)
+            );
+            if (hasOpenNote) requestLiveAiContextCapture('ai');
+            else openAiAssistant({ context: null });
+          } else if (cmd.id === 'generateFlashcard') {
+            const hasOpenNote = Boolean(
+              activeNoteId && notes.some((n) => n.id === activeNoteId && !n.isTrashed)
+            );
+            if (hasOpenNote) requestLiveAiContextCapture('flashcard');
+            else openFlashcardGenerator({ mode: 'empty-guide', context: null });
           }
           return;
         }
@@ -106,12 +126,18 @@ export default function App() {
   }, [
     settings.commandShortcuts,
     distractionFree,
+    activeNoteId,
+    notes,
     setCommandPaletteOpen,
     setQuickCaptureOpen,
     setDistractionFree,
     startLectureNote,
     setActiveView,
     reopenLastClosedTab,
+    toggleRibbon,
+    requestLiveAiContextCapture,
+    openAiAssistant,
+    openFlashcardGenerator,
   ]);
 
   // Periodic Automatic IndexedDB Backup Timer
@@ -225,6 +251,8 @@ export default function App() {
           ) : (
             <NoteEditorCanvas key={`primary-${activeNote.id}`} note={activeNote} pane="primary" />
           )
+        ) : activeView.type === 'high-yield' ? (
+          <HighYieldNotesView initialSubject={activeView.subject} />
         ) : activeView.type === 'graph' ? (
           <KnowledgeGraphView />
         ) : activeView.type === 'flashcards' ? (
@@ -234,9 +262,10 @@ export default function App() {
         )}
       </main>
 
+      <AiAssistantDrawer />
+      <AiFlashcardGeneratorModal />
       <CommandPaletteModal />
       <QuickCaptureModal />
-      <SmartCollectionModal />
       <GlobalSearchModal />
       <SettingsModal />
     </div>

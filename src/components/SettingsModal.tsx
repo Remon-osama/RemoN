@@ -1,26 +1,42 @@
 import {
   AlertTriangle,
+  Bot,
+  CheckCircle2,
   Database,
   Download,
+  Eye,
+  EyeOff,
   Globe,
+  KeyRound,
   Keyboard,
+  Loader2,
   Monitor,
   Moon,
   Palette,
   Plus,
   RotateCcw,
+  ShieldAlert,
   Sliders,
   SpellCheck2,
   Sun,
   Trash2,
   Upload,
+  Wifi,
   X,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { LANGUAGE_LABELS, useTranslations, type AppLanguage } from '../i18n/translations';
+import {
+  GEMINI_MODELS,
+  loadSavedGeminiApiKey,
+  maskApiKey,
+  removeGeminiApiKey,
+  saveGeminiApiKey,
+  testGeminiConnection,
+} from '../services/geminiClient';
 import { useAppStore } from '../store/useAppStore';
 import { validateWorkspaceBackup } from '../db/storage';
-import type { ColorShortcut, CommandActionId, PageWidthMode, ThemeMode } from '../types/remonote';
+import type { AiContextScope, ColorShortcut, CommandActionId, PageWidthMode, ThemeMode } from '../types/remonote';
 import { comboFromKeyboardEvent, findShortcutConflict, formatKeyCombo } from '../utils/shortcuts';
 
 const ACCENT_SWATCHES = ['#2563EB', '#0EA5E9', '#16A34A', '#9333EA', '#DC2626', '#EA580C', '#0D9488'];
@@ -57,6 +73,10 @@ export const SettingsModal: React.FC = () => {
     createAutoBackupNow,
     restoreAutoBackup,
     setActiveView,
+    setRibbonHidden,
+    aiPrefs,
+    updateAiPreferences,
+    refreshAiKeyPresence,
   } = useAppStore();
 
   const [recordingId, setRecordingId] = useState<string | null>(null);
@@ -65,6 +85,33 @@ export const SettingsModal: React.FC = () => {
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
   const [customWordInput, setCustomWordInput] = useState('');
+
+  // AI Assistant Settings local state (never logged or mirrored to notes/chat)
+  const [savedKeySnapshot, setSavedKeySnapshot] = useState<string>(() => loadSavedGeminiApiKey());
+  const [apiKeyInput, setApiKeyInput] = useState<string>('');
+  const [isEditingKey, setIsEditingKey] = useState<boolean>(() => !loadSavedGeminiApiKey());
+  const [revealKey, setRevealKey] = useState<boolean>(false);
+  const [customModelInput, setCustomModelInput] = useState<string>(() =>
+    GEMINI_MODELS.some((m) => m.id === aiPrefs.model) ? '' : aiPrefs.model
+  );
+  const [connectionStatus, setConnectionStatus] = useState<{
+    state: 'idle' | 'testing' | 'connected' | 'error';
+    message: string;
+  }>({
+    state: 'idle',
+    message: loadSavedGeminiApiKey() ? 'Saved locally (not yet tested this session).' : 'No API key saved.',
+  });
+
+  useEffect(() => {
+    if (settingsOpen) {
+      const latestKey = loadSavedGeminiApiKey();
+      setSavedKeySnapshot(latestKey);
+      setIsEditingKey(!latestKey);
+      setApiKeyInput('');
+      setRevealKey(false);
+    }
+  }, [settingsOpen]);
+
   const t = useTranslations(settings.language);
 
   useEffect(() => {
@@ -206,6 +253,7 @@ export const SettingsModal: React.FC = () => {
               { id: 'editor', label: t.tabEditor, Icon: Sliders },
               { id: 'shortcuts', label: t.tabShortcuts, Icon: Keyboard },
               { id: 'presets', label: t.tabPresets, Icon: Monitor },
+              { id: 'ai', label: t.tabAi, Icon: Bot },
               { id: 'backup', label: t.tabBackup, Icon: Database },
             ] as const
           ).map(({ id, label, Icon }) => (
@@ -233,6 +281,7 @@ export const SettingsModal: React.FC = () => {
               {settingsTab === 'editor' && t.tabEditor}
               {settingsTab === 'shortcuts' && t.tabShortcuts}
               {settingsTab === 'presets' && t.tabPresets}
+              {settingsTab === 'ai' && t.tabAi}
               {settingsTab === 'backup' && t.tabBackup}
             </h2>
             <button
@@ -446,6 +495,22 @@ export const SettingsModal: React.FC = () => {
                       </label>
                     ))}
                   </div>
+                  <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-neutral-200 dark:border-neutral-800 cursor-pointer mt-2">
+                    <div>
+                      <div className="font-medium text-neutral-900 dark:text-neutral-100">
+                        Hide Main Editing Ribbon
+                      </div>
+                      <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                        Keep only the clean document page visible; use shortcuts, slash commands, or selection toolbar.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.ribbonHidden)}
+                      onChange={(e) => setRibbonHidden(e.target.checked)}
+                      className="accent-blue-600 w-4 h-4 shrink-0"
+                    />
+                  </label>
                 </div>
 
                 {/* Bilingual Word Corrector (EN / ES) */}
@@ -884,6 +949,312 @@ export const SettingsModal: React.FC = () => {
                       Page numbers
                     </label>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {settingsTab === 'ai' && (
+              <div className="space-y-5">
+                {/* Connection Status Banner */}
+                <div
+                  className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                    connectionStatus.state === 'connected'
+                      ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/20'
+                      : connectionStatus.state === 'error'
+                        ? 'border-red-200 dark:border-red-900/60 bg-red-50/60 dark:bg-red-950/20'
+                        : 'border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-900/40'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {connectionStatus.state === 'testing' ? (
+                      <Loader2 className="w-4 h-4 text-blue-600 animate-spin shrink-0" />
+                    ) : connectionStatus.state === 'connected' ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    ) : connectionStatus.state === 'error' ? (
+                      <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                    ) : (
+                      <KeyRound className="w-4 h-4 text-neutral-500 shrink-0" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-semibold text-neutral-900 dark:text-neutral-100">
+                        {connectionStatus.state === 'connected'
+                          ? 'Connected to Gemini'
+                          : connectionStatus.state === 'testing'
+                            ? 'Testing Gemini connection...'
+                            : connectionStatus.state === 'error'
+                              ? 'Connection issue'
+                              : savedKeySnapshot || aiPrefs.proxyUrl
+                                ? 'API Configuration Ready'
+                                : 'Gemini API Key Not Configured'}
+                      </div>
+                      <div className="text-[11px] text-neutral-600 dark:text-neutral-400 break-words">
+                        {connectionStatus.message}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={connectionStatus.state === 'testing'}
+                    onClick={async () => {
+                      setConnectionStatus({ state: 'testing', message: `Contacting ${aiPrefs.model}...` });
+                      const candidateKey = isEditingKey && apiKeyInput.trim() ? apiKeyInput.trim() : savedKeySnapshot;
+                      const res = await testGeminiConnection({
+                        apiKey: candidateKey,
+                        model: aiPrefs.model,
+                        proxyUrl: aiPrefs.proxyUrl,
+                      });
+                      setConnectionStatus({
+                        state: res.ok ? 'connected' : 'error',
+                        message: res.message,
+                      });
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-50 flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+                  >
+                    <Wifi className="w-3.5 h-3.5" /> Test Connection
+                  </button>
+                </div>
+
+                {/* API Key Card */}
+                <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-neutral-900 dark:text-neutral-100">
+                        Gemini API Key
+                      </div>
+                      <div className="text-[11px] text-neutral-500">
+                        Stored locally in this browser&apos;s <code className="font-mono">localStorage</code> and loaded automatically next session.
+                      </div>
+                    </div>
+                  </div>
+
+                  {savedKeySnapshot && !isEditingKey ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 font-mono text-xs flex items-center justify-between gap-2">
+                        <span className="truncate select-none">
+                          {revealKey ? savedKeySnapshot : maskApiKey(savedKeySnapshot)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setRevealKey((v) => !v)}
+                          title={revealKey ? 'Hide API key' : 'Temporarily reveal API key'}
+                          className="p-1 rounded text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
+                        >
+                          {revealKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsEditingKey(true);
+                          setApiKeyInput('');
+                          setRevealKey(false);
+                        }}
+                        className="px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 font-medium whitespace-nowrap"
+                      >
+                        Change API Key
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          removeGeminiApiKey();
+                          setSavedKeySnapshot('');
+                          setApiKeyInput('');
+                          setIsEditingKey(true);
+                          setRevealKey(false);
+                          refreshAiKeyPresence();
+                          setConnectionStatus({ state: 'idle', message: 'API key removed from localStorage.' });
+                        }}
+                        className="px-3 py-2 rounded-lg border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 font-medium whitespace-nowrap"
+                      >
+                        Remove API Key
+                      </button>
+                    </div>
+                  ) : (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const trimmed = apiKeyInput.trim();
+                        if (!trimmed) {
+                          setConnectionStatus({ state: 'error', message: 'Please paste a non-empty Gemini API key.' });
+                          return;
+                        }
+                        saveGeminiApiKey(trimmed);
+                        setSavedKeySnapshot(trimmed);
+                        setApiKeyInput('');
+                        setIsEditingKey(false);
+                        setRevealKey(false);
+                        refreshAiKeyPresence();
+                        setConnectionStatus({
+                          state: 'idle',
+                          message: 'API key saved locally. Click "Test Connection" to verify.',
+                        });
+                      }}
+                      className="flex flex-wrap items-center gap-2"
+                    >
+                      <div className="flex-1 min-w-[220px] relative">
+                        <input
+                          type={revealKey ? 'text' : 'password'}
+                          autoComplete="off"
+                          spellCheck={false}
+                          value={apiKeyInput}
+                          onChange={(e) => setApiKeyInput(e.target.value)}
+                          placeholder="Paste your Gemini API key..."
+                          className="w-full pr-9 pl-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 font-mono text-xs outline-none focus:border-blue-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setRevealKey((v) => !v)}
+                          title={revealKey ? 'Hide input' : 'Temporarily reveal input'}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+                        >
+                          {revealKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                      <button
+                        type="submit"
+                        className="px-3.5 py-2 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 whitespace-nowrap"
+                      >
+                        Save API Key
+                      </button>
+                      {savedKeySnapshot && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsEditingKey(false);
+                            setApiKeyInput('');
+                            setRevealKey(false);
+                          }}
+                          className="px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 whitespace-nowrap"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </form>
+                  )}
+
+                  {/* Honest Security Notice */}
+                  <div className="p-3 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/20 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2 leading-relaxed">
+                    <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <strong>Security Note:</strong> Storing your Gemini API key in browser{' '}
+                      <code className="font-mono">localStorage</code> makes it convenient for personal local use, but any key in <code className="font-mono">localStorage</code> is readable by browser-side JavaScript and anyone with access to this browser profile. It is <strong>not</strong> equivalent to a protected server-side secret and does not shield against XSS or malicious browser extensions. Your key is never hardcoded in source files, logged, or sent to unrelated services.
+                    </div>
+                  </div>
+                </div>
+
+                {/* Model & Context Configuration */}
+                <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 space-y-3">
+                  <div className="font-semibold text-neutral-900 dark:text-neutral-100">
+                    Gemini Model &amp; Context Behavior
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] text-neutral-500 mb-1">
+                        Active Gemini Model (Multimodal Text + Images)
+                      </label>
+                      <select
+                        value={
+                          GEMINI_MODELS.some((m) => m.id === aiPrefs.model) ? aiPrefs.model : '__custom__'
+                        }
+                        onChange={(e) => {
+                          if (e.target.value !== '__custom__') {
+                            updateAiPreferences({ model: e.target.value });
+                            setCustomModelInput('');
+                          }
+                        }}
+                        className="w-full px-2.5 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900"
+                      >
+                        {GEMINI_MODELS.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                        <option value="__custom__">Custom Model ID...</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] text-neutral-500 mb-1">
+                        Custom Model Override (Optional)
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={customModelInput}
+                          onChange={(e) => setCustomModelInput(e.target.value)}
+                          placeholder={aiPrefs.model}
+                          className="flex-1 px-2.5 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 font-mono text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (customModelInput.trim()) {
+                              updateAiPreferences({ model: customModelInput.trim() });
+                            }
+                          }}
+                          className="px-2.5 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 whitespace-nowrap"
+                        >
+                          Apply
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div>
+                      <label className="block text-[11px] text-neutral-500 mb-1">
+                        Default Note Context Sharing Scope
+                      </label>
+                      <select
+                        value={aiPrefs.defaultContextScope}
+                        onChange={(e) =>
+                          updateAiPreferences({ defaultContextScope: e.target.value as AiContextScope })
+                        }
+                        className="w-full px-2.5 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900"
+                      >
+                        <option value="selection">Selected Text Only</option>
+                        <option value="section">Current Section / Heading</option>
+                        <option value="note">Full Open Note + Tables</option>
+                        <option value="subject">Entire Medical Subject Context</option>
+                        <option value="none">Do Not Attach Note Context Automatically</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] text-neutral-500 mb-1">
+                        Daily Flashcard Review Goal (Cards / Day)
+                      </label>
+                      <input
+                        type="number"
+                        min={5}
+                        max={300}
+                        value={settings.dailyFlashcardGoal ?? 20}
+                        onChange={(e) =>
+                          updateSettings({
+                            dailyFlashcardGoal: Math.max(5, Math.min(300, Number(e.target.value) || 20)),
+                          })
+                        }
+                        className="w-full px-2.5 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 tabular-nums"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Optional Backend Proxy Configuration */}
+                <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 space-y-2">
+                  <div className="font-semibold text-neutral-900 dark:text-neutral-100">
+                    Optional Backend Proxy URL (Stronger Key Protection)
+                  </div>
+                  <p className="text-[11px] text-neutral-500 leading-relaxed">
+                    If you deploy a personal backend proxy to hold your Gemini API key server-side, enter its POST endpoint URL here. Leave blank to connect directly using your browser-saved key.
+                  </p>
+                  <input
+                    type="url"
+                    value={aiPrefs.proxyUrl}
+                    onChange={(e) => updateAiPreferences({ proxyUrl: e.target.value })}
+                    placeholder="https://your-private-proxy.example/api/gemini (optional)"
+                    className="w-full px-3 py-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 font-mono text-xs outline-none focus:border-blue-500"
+                  />
                 </div>
               </div>
             )}

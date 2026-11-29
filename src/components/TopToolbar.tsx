@@ -36,6 +36,7 @@ import {
   Outdent,
   Paintbrush,
   PanelLeftOpen,
+  PanelTopClose,
   Palette,
   Pin,
   Plus,
@@ -171,6 +172,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
     backlinksPanelOpen,
     setBacklinksPanelOpen,
     notes,
+    toggleRibbon,
   } = useAppStore();
 
   const t = useTranslations(settings.language);
@@ -1355,10 +1357,34 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                     {distractionFree ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
                     {distractionFree ? t.exitFocusMode : t.distractionFree}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenPopover(null);
+                      toggleRibbon();
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  >
+                    <PanelTopClose className="w-3.5 h-3.5" />
+                    <span>{t.hideRibbon}</span>
+                  </button>
                 </div>
               </div>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={toggleRibbon}
+            className={btnCls(false)}
+            title={`${t.hideRibbon} (${(() => {
+              const cmd = settings.commandShortcuts?.find((c) => c.id === 'toggleRibbon');
+              return cmd ? formatKeyCombo(cmd.keyCombo) : 'Ctrl+Alt+R';
+            })()})`}
+            aria-label={t.hideRibbon}
+          >
+            <PanelTopClose className="w-4 h-4" />
+          </button>
         </div>
       </div>
     </header>

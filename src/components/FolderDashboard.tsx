@@ -100,47 +100,10 @@ export const FolderDashboard: React.FC = () => {
         return notes.filter(
           (n) => !n.isTrashed && !n.isArchived && n.tags.includes(activeView.tag)
         );
-      case 'smart-collection': {
-        const col = (settings.smartCollections || []).find(
-          (c) => c.id === activeView.collectionId
-        );
-        if (!col) return notes.filter((n) => !n.isTrashed && !n.isArchived);
-
-        // Expand selected folderIds to include descendant subfolders
-        let folderScope: Set<string> | null = null;
-        if (col.folderIds.length > 0) {
-          folderScope = new Set(col.folderIds);
-          let added = true;
-          while (added) {
-            added = false;
-            for (const f of folders) {
-              if (f.parentId && folderScope.has(f.parentId) && !folderScope.has(f.id)) {
-                folderScope.add(f.id);
-                added = true;
-              }
-            }
-          }
-        }
-        const cutoff =
-          col.modifiedWithinDays !== null
-            ? Date.now() - col.modifiedWithinDays * 24 * 60 * 60 * 1000
-            : null;
-
-        return notes.filter((n) => {
-          if (n.isTrashed || n.isArchived) return false;
-          if (folderScope && (!n.folderId || !folderScope.has(n.folderId))) return false;
-          if (col.tags.length > 0 && !col.tags.some((tg) => n.tags.includes(tg))) return false;
-          if (cutoff !== null && n.updatedAt < cutoff) return false;
-          if (col.onlyHighYield && !n.isHighYield) return false;
-          if (col.onlyUnfinished && !n.isUnfinished) return false;
-          if (col.onlyFavorites && !n.isFavorite) return false;
-          return true;
-        });
-      }
       default:
         return notes.filter((n) => !n.isTrashed && !n.isArchived);
     }
-  }, [activeView, notes, folders, settings.smartCollections]);
+  }, [activeView, notes]);
 
   const availableTags = useMemo(() => {
     const s = new Set<string>();
@@ -220,12 +183,6 @@ export const FolderDashboard: React.FC = () => {
         return t.trashRecovery;
       case 'tag':
         return `#${activeView.tag}`;
-      case 'smart-collection': {
-        const col = (settings.smartCollections || []).find(
-          (c) => c.id === activeView.collectionId
-        );
-        return col ? `${col.icon} ${col.name}` : t.smartCollections;
-      }
       case 'folder':
         return currentFolder?.name || t.folders;
       default:

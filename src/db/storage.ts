@@ -41,10 +41,18 @@ interface RemoNoteDBSchema extends DBSchema {
       updatedAt: number;
     };
   };
+  mediaAssets: {
+    key: string;
+    value: {
+      id: string;
+      dataUrl: string;
+      updatedAt: number;
+    };
+  };
 }
 
 const DB_NAME = 'remonote-local-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise: Promise<IDBPDatabase<RemoNoteDBSchema>> | null = null;
 
@@ -72,10 +80,44 @@ export function getDB(): Promise<IDBPDatabase<RemoNoteDBSchema>> {
         if (!db.objectStoreNames.contains('meta')) {
           db.createObjectStore('meta', { keyPath: 'key' });
         }
+        if (!db.objectStoreNames.contains('mediaAssets')) {
+          db.createObjectStore('mediaAssets', { keyPath: 'id' });
+        }
       },
     });
   }
   return dbPromise;
+}
+
+export async function saveMediaAsset(id: string, dataUrl: string): Promise<void> {
+  if (!id || !dataUrl) return;
+  try {
+    const db = await getDB();
+    await db.put('mediaAssets', { id, dataUrl, updatedAt: Date.now() });
+  } catch {
+    // ignore IDB errors on restricted origins
+  }
+}
+
+export async function loadMediaAsset(id: string): Promise<string | null> {
+  if (!id) return null;
+  try {
+    const db = await getDB();
+    const rec = await db.get('mediaAssets', id);
+    return rec?.dataUrl || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteMediaAsset(id: string): Promise<void> {
+  if (!id) return;
+  try {
+    const db = await getDB();
+    await db.delete('mediaAssets', id);
+  } catch {
+    // ignore IDB errors
+  }
 }
 
 const LS_WORKSPACE_KEY = 'remonote-ls-workspace-v1';
@@ -112,6 +154,14 @@ function readLocalStorageMirror(): LocalWorkspaceMirror | null {
   }
 }
 
+function slimFlashcardsForLocalStorage(cards: Flashcard[]): Flashcard[] {
+  return cards.map((c) =>
+    c.imageDataUrl && c.imageDataUrl.startsWith('data:') && c.imageDataUrl.length > 16_000 && c.imageAssetId
+      ? { ...c, imageDataUrl: '' }
+      : c
+  );
+}
+
 function writeLocalStorageMirror(updater: (cur: LocalWorkspaceMirror) => LocalWorkspaceMirror): void {
   try {
     const cur = readLocalStorageMirror() ?? {
@@ -123,11 +173,15 @@ function writeLocalStorageMirror(updater: (cur: LocalWorkspaceMirror) => LocalWo
       searchHistory: [],
     };
     const next = updater(cur);
+    const preparedNext: LocalWorkspaceMirror = {
+      ...next,
+      flashcards: slimFlashcardsForLocalStorage(next.flashcards),
+    };
     try {
-      window.localStorage.setItem(LS_WORKSPACE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(LS_WORKSPACE_KEY, JSON.stringify(preparedNext));
     } catch {
       // If oversized embedded base64 images hit localStorage quota, store text/metadata snapshot
-      const slimNotes = next.notes.map((n) => ({
+      const slimNotes = preparedNext.notes.map((n) => ({
         ...n,
         floatingImages: n.floatingImages.map((img) =>
           img.src.startsWith('data:') && img.src.length > 64_000
@@ -135,10 +189,15 @@ function writeLocalStorageMirror(updater: (cur: LocalWorkspaceMirror) => LocalWo
             : img
         ),
       }));
+      const slimCards = preparedNext.flashcards.map((c) =>
+        c.imageDataUrl && c.imageDataUrl.startsWith('data:') && c.imageDataUrl.length > 4_000
+          ? { ...c, imageDataUrl: '' }
+          : c
+      );
       try {
         window.localStorage.setItem(
           LS_WORKSPACE_KEY,
-          JSON.stringify({ ...next, notes: slimNotes })
+          JSON.stringify({ ...preparedNext, notes: slimNotes, flashcards: slimCards })
         );
       } catch {
         // Ignore quota error; IndexedDB holds full binary payload if available
@@ -156,22 +215,38 @@ export async function loadAllWorkspaceData() {
     const needsImageRehydrate = ls.notes.some((n) =>
       n.floatingImages.some((img) => img.src === '')
     );
-    if (needsImageRehydrate) {
+    const needsFlashcardAssetRehydrate = ls.flashcards.some(
+      (c) => Boolean(c.imageAssetId) && !c.imageDataUrl
+    );
+    if (needsImageRehydrate || needsFlashcardAssetRehydrate) {
       try {
         const db = await getDB();
-        const dbNotes = await db.getAll('notes');
-        const dbById = new Map(dbNotes.map((n) => [n.id, n]));
-        ls.notes = ls.notes.map((n) => {
-          const dbNote = dbById.get(n.id);
-          if (!dbNote) return n;
-          const imgById = new Map(dbNote.floatingImages.map((im) => [im.id, im.src]));
-          return {
-            ...n,
-            floatingImages: n.floatingImages.map((im) =>
-              im.src === '' && imgById.get(im.id) ? { ...im, src: imgById.get(im.id)! } : im
-            ),
-          };
-        });
+        if (needsImageRehydrate) {
+          const dbNotes = await db.getAll('notes');
+          const dbById = new Map(dbNotes.map((n) => [n.id, n]));
+          ls.notes = ls.notes.map((n) => {
+            const dbNote = dbById.get(n.id);
+            if (!dbNote) return n;
+            const imgById = new Map(dbNote.floatingImages.map((im) => [im.id, im.src]));
+            return {
+              ...n,
+              floatingImages: n.floatingImages.map((im) =>
+                im.src === '' && imgById.get(im.id) ? { ...im, src: imgById.get(im.id)! } : im
+              ),
+            };
+          });
+        }
+        if (needsFlashcardAssetRehydrate) {
+          const assets = await db.getAll('mediaAssets');
+          const assetMap = new Map(assets.map((a) => [a.id, a.dataUrl]));
+          const dbCards = await db.getAll('flashcards');
+          const dbCardMap = new Map(dbCards.map((c) => [c.id, c.imageDataUrl]));
+          ls.flashcards = ls.flashcards.map((c) => {
+            if (!c.imageAssetId || c.imageDataUrl) return c;
+            const restored = assetMap.get(c.imageAssetId) || dbCardMap.get(c.id) || '';
+            return restored ? { ...c, imageDataUrl: restored } : c;
+          });
+        }
       } catch {
         // Ignore IDB unavailability
       }

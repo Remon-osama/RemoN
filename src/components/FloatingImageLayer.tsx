@@ -6,6 +6,7 @@ import {
   Lock,
   Pencil,
   RotateCw,
+  Sparkles,
   Trash2,
   Unlock,
   WrapText,
@@ -23,6 +24,7 @@ interface FloatingImageLayerProps {
   onDeleteImage: (id: string) => void;
   onDuplicateImage: (img: FloatingImage) => void;
   onOpenAnnotator: (img: FloatingImage) => void;
+  onGenerateFlashcard?: (img: FloatingImage) => void;
 }
 
 type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -37,6 +39,7 @@ export const FloatingImageLayer: React.FC<FloatingImageLayerProps> = ({
   onDeleteImage,
   onDuplicateImage,
   onOpenAnnotator,
+  onGenerateFlashcard,
 }) => {
   const [editingMetaId, setEditingMetaId] = useState<string | null>(null);
   const zoomRef = useRef(zoom);
@@ -308,6 +311,16 @@ export const FloatingImageLayer: React.FC<FloatingImageLayerProps> = ({
                 >
                   Style
                 </button>
+                {onGenerateFlashcard && (
+                  <button
+                    type="button"
+                    onClick={() => onGenerateFlashcard(img)}
+                    className="px-2 py-1 rounded text-xs font-medium flex items-center gap-1 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                    title="Generate AI Flashcard from diagram (Alt+F)"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" /> Flashcard AI
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onDuplicateImage(img)}

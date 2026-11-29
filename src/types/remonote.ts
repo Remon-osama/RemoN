@@ -194,6 +194,14 @@ export interface Folder {
   updatedAt: number;
 }
 
+export type FlashcardRating = 'again' | 'hard' | 'good' | 'easy';
+
+export interface FlashcardReviewEvent {
+  reviewedAt: number;
+  rating: FlashcardRating;
+  intervalDays: number;
+}
+
 export interface Flashcard {
   id: string;
   front: string;
@@ -204,6 +212,37 @@ export interface Flashcard {
   createdAt: number;
   lastReviewedAt: number | null;
   repetitions: number;
+  // Extended medical study & FSRS scheduling metadata
+  updatedAt?: number;
+  clinicalVignette?: string;
+  explanation?: string;
+  noteBasis?: 'from-notes' | 'mixed' | 'additional-context';
+  additionalContextNote?: string;
+  sourceNoteId?: string | null;
+  sourceNoteTitle?: string;
+  sourceBlockId?: string | null;
+  notebookId?: string | null;
+  notebookName?: string;
+  subjectId?: string | null;
+  subjectName?: string;
+  topic?: string;
+  status?: 'new' | 'learning' | 'review' | 'mastered';
+  stability?: number;
+  difficulty?: number;
+  intervalDays?: number;
+  lapses?: number;
+  nextReviewAt?: number | null;
+  reviewHistory?: FlashcardReviewEvent[];
+  isImportant?: boolean;
+  isDifficult?: boolean;
+  isAiGenerated?: boolean;
+  // Multimodal image flashcard fields (stored in IndexedDB mediaAssets when oversized)
+  imageAssetId?: string | null;
+  imageDataUrl?: string | null;
+  imageSide?: 'front' | 'back' | 'both';
+  imageAnnotations?: ImageAnnotation[];
+  imageCropRect?: CropRect;
+  imageCaption?: string;
 }
 
 export interface MedicalTemplate {
@@ -241,16 +280,89 @@ export interface NoteTab {
   isPinned: boolean;
 }
 
-export interface SmartCollection {
+export type HighYieldMarkKind = 'highlight' | 'color' | 'both';
+
+export interface HighYieldRawItem {
+  id: string; // stable id: `${noteId}::${blockId}::${sentenceIndex}`
+  noteId: string;
+  blockId: string;
+  sentenceIndex: number;
+  charOffset: number;
+  markedText: string;
+  fullText: string;
+  headingPath: string[]; // nearest H1..H6 headings above block
+  listParentText: string | null;
+  calloutTitle: string | null;
+  markKind: HighYieldMarkKind;
+  highlightColor: string | null;
+  textColor: string | null;
+  orderInNote: number;
+}
+
+export interface HighYieldNoteCache {
+  noteId: string;
+  noteUpdatedAt: number;
+  items: HighYieldRawItem[];
+}
+
+export interface HighYieldBulletNode {
+  id: string;
+  text: string;
+  rawText: string;
+  matchedTerm: string | null;
+  sourceNoteId: string;
+  sourceNoteTitle: string;
+  sourceNoteIcon: string;
+  sourceBlockId: string;
+  charOffset: number;
+  markKind: HighYieldMarkKind;
+  highlightColor: string | null;
+  textColor: string | null;
+  isEdited: boolean;
+  sourceUpdated: boolean;
+  children: HighYieldBulletNode[];
+}
+
+export interface HighYieldSubtopicGroup {
+  id: string;
+  title: string;
+  bullets: HighYieldBulletNode[];
+}
+
+export interface HighYieldTopicGroup {
+  id: string;
+  title: string;
+  sourceNoteIds: string[];
+  folderLabel: string | null;
+  isManualTopic: boolean;
+  entryCount: number;
+  subtopics: HighYieldSubtopicGroup[];
+}
+
+export interface HighYieldSubjectGroup {
   id: string;
   name: string;
   icon: string;
-  folderIds: string[];
-  tags: string[];
-  modifiedWithinDays: number | null; // e.g., 7 for this week, null for any
-  onlyHighYield?: boolean;
-  onlyUnfinished?: boolean;
-  onlyFavorites?: boolean;
+  color: string;
+  entryCount: number;
+  topics: HighYieldTopicGroup[];
+}
+
+export interface HighYieldNoteAssignment {
+  subjectName?: string;
+  topicName?: string;
+}
+
+export interface HighYieldEntryOverride {
+  customText?: string;
+  sourceTextSnapshot?: string;
+  customSubtopic?: string;
+  hidden?: boolean;
+}
+
+export interface HighYieldOverrides {
+  noteAssignments: Record<string, HighYieldNoteAssignment>;
+  entryEdits: Record<string, HighYieldEntryOverride>;
 }
 
 export type CommandActionId =
@@ -259,7 +371,10 @@ export type CommandActionId =
   | 'focusMode'
   | 'lectureMode'
   | 'knowledgeGraph'
-  | 'reopenClosedTab';
+  | 'reopenClosedTab'
+  | 'toggleRibbon'
+  | 'openAiAssistant'
+  | 'generateFlashcard';
 
 export interface CommandShortcut {
   id: CommandActionId;
@@ -310,6 +425,7 @@ export interface AppSettings {
   defaultSpacing: SpacingConfig;
   defaultTemplateId: string | null;
   sidebarCollapsed: boolean;
+  ribbonHidden?: boolean;
   toolbarVisibility: ToolbarVisibility;
   shortcuts: ColorShortcut[];
   commandShortcuts: CommandShortcut[];
@@ -318,13 +434,13 @@ export interface AppSettings {
   lastOpenedNoteId: string | null;
   openTabs: NoteTab[];
   closedTabHistory: string[];
-  smartCollections: SmartCollection[];
   autoBackupIntervalMinutes: number;
   lastAutoBackupAt: number | null;
   spellcheckEnabled: boolean;
   spellcheckLanguages: ('en' | 'es')[];
   customDictionary: string[];
   recentTableColors?: string[];
+  dailyFlashcardGoal?: number;
 }
 
 export type ActiveWorkspaceView =
@@ -335,8 +451,112 @@ export type ActiveWorkspaceView =
   | { type: 'recent-edited' }
   | { type: 'folder'; folderId: string }
   | { type: 'tag'; tag: string }
-  | { type: 'smart-collection'; collectionId: string }
+  | { type: 'high-yield'; subject?: string }
   | { type: 'graph' }
   | { type: 'archived' }
   | { type: 'trash' }
   | { type: 'flashcards' };
+
+// =========================================================
+// Gemini AI Assistant & AI Flashcard Generation Types
+// =========================================================
+
+export type AiContextScope = 'selection' | 'section' | 'note' | 'subject' | 'none';
+
+export interface AiImageAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+  assetId?: string;
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  createdAt: number;
+  attachments?: AiImageAttachment[];
+  contextLabel?: string;
+  error?: string;
+}
+
+export interface AiConversation {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  noteId?: string | null;
+  noteTitle?: string;
+  messages: AiChatMessage[];
+}
+
+export interface AiPreferences {
+  model: string;
+  proxyUrl: string;
+  includeNoteContextByDefault: boolean;
+  defaultContextScope: AiContextScope;
+}
+
+export interface NoteAiContextPayload {
+  noteId: string;
+  noteTitle: string;
+  notebookId: string | null;
+  notebookName: string;
+  subjectId: string | null;
+  subjectName: string;
+  topic: string;
+  folderName: string;
+  headingPath: string[];
+  selectedText: string;
+  surroundingText: string;
+  sectionText: string;
+  fullNoteText: string;
+  tablesText: string;
+  highYieldPoints: string[];
+  subjectNotesSummary: string;
+  sourceBlockId?: string | null;
+  selectedImage?: {
+    id: string;
+    src: string;
+    caption: string;
+    ocrText: string;
+    annotations: ImageAnnotation[];
+    cropRect?: CropRect;
+  } | null;
+  hasSelectionRange: boolean;
+  capturedAt: number;
+}
+
+export interface FlashcardDraftPreview {
+  front: string;
+  back: string;
+  clinicalVignette?: string;
+  explanation?: string;
+  noteBasis: 'from-notes' | 'mixed' | 'additional-context';
+  additionalContextNote?: string;
+  topic: string;
+  tags: string[];
+  imageAssetId?: string | null;
+  imageDataUrl?: string | null;
+  imageSide?: 'front' | 'back' | 'both';
+  imageAnnotations?: ImageAnnotation[];
+  imageCropRect?: CropRect;
+  imageCaption?: string;
+}
+
+export interface FlashcardGeneratorRequest {
+  seq: number;
+  mode: 'text' | 'image' | 'empty-guide';
+  context: NoteAiContextPayload | null;
+  initialPrompt?: string;
+  highYieldBulletText?: string;
+}
+
+export interface InsertAiContentPayload {
+  seq: number;
+  targetNoteId: string;
+  mode: 'append' | 'cursor' | 'replace-selection' | 'new-section';
+  markdown: string;
+  sectionTitle?: string;
+}

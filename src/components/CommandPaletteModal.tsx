@@ -1,4 +1,5 @@
 import {
+  Bot,
   Columns2,
   Download,
   FilePlus2,
@@ -7,12 +8,15 @@ import {
   GitFork,
   GraduationCap,
   Image as ImageIcon,
+  Layers,
   Maximize2,
   Mic,
   Moon,
+  PanelTop,
   RotateCcw,
   Search,
   Settings,
+  Sparkles,
   Sun,
   Table,
   Zap,
@@ -55,7 +59,11 @@ export function CommandPaletteModal() {
     reopenLastClosedTab,
     startLectureNote,
     updateSettings,
+    toggleRibbon,
     triggerEditorAction,
+    requestLiveAiContextCapture,
+    openAiAssistant,
+    openFlashcardGenerator,
   } = useAppStore();
 
   const { t } = useTranslation(settings.language);
@@ -175,6 +183,29 @@ export function CommandPaletteModal() {
         },
       },
       {
+        id: 'cmd-toggle-ribbon',
+        category: 'command',
+        title: settings.ribbonHidden ? t('showRibbon') : t('hideRibbon'),
+        subtitle: 'Toggle main editing ribbon toolbar visibility',
+        shortcut: shortcutFor('toggleRibbon'),
+        icon: <PanelTop className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
+        run: () => {
+          toggleRibbon();
+          setCommandPaletteOpen(false);
+        },
+      },
+      {
+        id: 'cmd-high-yield-notes',
+        category: 'command',
+        title: 'Open High-Yield Notes',
+        subtitle: 'Browse synchronized highlights & colored points across all subjects',
+        icon: <Sparkles className="w-4 h-4 text-amber-500" />,
+        run: () => {
+          setActiveView({ type: 'high-yield' });
+          setCommandPaletteOpen(false);
+        },
+      },
+      {
         id: 'cmd-knowledge-graph',
         category: 'command',
         title: `Open ${t('knowledgeGraph')}`,
@@ -184,6 +215,32 @@ export function CommandPaletteModal() {
         run: () => {
           setActiveView({ type: 'graph' });
           setCommandPaletteOpen(false);
+        },
+      },
+      {
+        id: 'cmd-ai-assistant',
+        category: 'command',
+        title: 'Open Gemini AI Assistant',
+        subtitle: 'Ask questions, upload images, or study with your open note context',
+        shortcut: shortcutFor('openAiAssistant'),
+        icon: <Bot className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
+        run: () => {
+          setCommandPaletteOpen(false);
+          if (hasActiveNote) requestLiveAiContextCapture('ai');
+          else openAiAssistant({ context: null });
+        },
+      },
+      {
+        id: 'cmd-ai-flashcard',
+        category: 'command',
+        title: 'Generate Medical Flashcard with AI',
+        subtitle: 'Create an editable flashcard from selected text or diagram',
+        shortcut: shortcutFor('generateFlashcard'),
+        icon: <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+        run: () => {
+          setCommandPaletteOpen(false);
+          if (hasActiveNote) requestLiveAiContextCapture('flashcard');
+          else openFlashcardGenerator({ mode: 'empty-guide', context: null });
         },
       },
       {

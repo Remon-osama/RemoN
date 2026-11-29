@@ -4,7 +4,6 @@ import {
   DEFAULT_COLOR_SHORTCUTS,
   DEFAULT_COMMAND_SHORTCUTS,
   DEFAULT_SETTINGS,
-  DEFAULT_SMART_COLLECTIONS,
   SEED_FLASHCARDS,
   SEED_FOLDERS,
   SEED_NOTES,
@@ -14,15 +13,18 @@ import {
   clearRecoveryCheckpoint,
   deleteFlashcardFromDB,
   deleteFolderFromDB,
+  deleteMediaAsset,
   deleteNoteFromDB,
   deleteTemplateFromDB,
   loadAllWorkspaceData,
   loadAutoBackups,
+  loadMediaAsset,
   loadRecoveryCheckpoint,
   saveAutoBackupSnapshot,
   saveFlashcardToDB,
   saveFolderToDB,
   saveFoldersBatchToDB,
+  saveMediaAsset,
   saveNoteToDB,
   saveNotesBatchToDB,
   saveRecoveryCheckpoint,
@@ -31,8 +33,17 @@ import {
   setMetaFlag,
   type RecoveryCheckpoint,
 } from '../db/storage';
+import {
+  DEFAULT_AI_PREFERENCES,
+  loadAiPreferences,
+  loadSavedGeminiApiKey,
+  saveAiPreferences,
+} from '../services/geminiClient';
 import type {
   ActiveWorkspaceView,
+  AiChatMessage,
+  AiConversation,
+  AiPreferences,
   AppSettings,
   ColorShortcut,
   CommandActionId,
@@ -40,18 +51,36 @@ import type {
   CopiedFormatStyle,
   EditorPreset,
   Flashcard,
+  FlashcardGeneratorRequest,
+  FlashcardRating,
   FloatingImage,
   FloatingTextBox,
   Folder,
+  HighYieldEntryOverride,
+  HighYieldNoteAssignment,
+  HighYieldNoteCache,
+  HighYieldOverrides,
+  InsertAiContentPayload,
   LectureMeta,
   MedicalTemplate,
   Note,
+  NoteAiContextPayload,
   NoteComment,
   NoteTab,
   NoteVersion,
-  SmartCollection,
   WorkspaceBackupSnapshot,
 } from '../types/remonote';
+import {
+  buildInitialHighYieldCache,
+  extractHighYieldItemsForNote,
+  loadHighYieldCache,
+  loadHighYieldOverrides,
+  loadRibbonHiddenFlag,
+  saveHighYieldCache,
+  saveHighYieldOverrides,
+  saveRibbonHiddenFlag,
+} from '../utils/highYieldEngine';
+import { normalizeFlashcard, rateFlashcard } from '../utils/spacedRepetition';
 import { bilingualSpellchecker } from '../utils/spellchecker';
 
 export type SaveStatus = 'saved' | 'saving' | 'error';
@@ -75,13 +104,34 @@ interface AppState {
   globalSearchOpen: boolean;
   commandPaletteOpen: boolean;
   quickCaptureOpen: boolean;
-  smartCollectionModalOpen: boolean;
   backlinksPanelOpen: boolean;
   settingsOpen: boolean;
-  settingsTab: 'appearance' | 'editor' | 'shortcuts' | 'presets' | 'backup';
+  settingsTab: 'appearance' | 'editor' | 'shortcuts' | 'presets' | 'ai' | 'backup';
   tocOpen: boolean;
   distractionFree: boolean;
   focusPrevLayout: { sidebarCollapsed: boolean; splitScreenNoteId: string | null } | null;
+
+  // Gemini AI Assistant & AI Flashcard Generation
+  aiDrawerOpen: boolean;
+  aiConversations: AiConversation[];
+  activeAiConversationId: string | null;
+  aiActiveContext: NoteAiContextPayload | null;
+  aiPrefs: AiPreferences;
+  aiHasApiKey: boolean;
+  captureContextRequestSignal: { seq: number; purpose: 'ai' | 'flashcard' } | null;
+  flashcardGeneratorRequest: FlashcardGeneratorRequest | null;
+  insertAiContentSignal: InsertAiContentPayload | null;
+
+  // Centralized High-Yield Notes & Jump-to-Source
+  highYieldCacheByNote: Record<string, HighYieldNoteCache>;
+  highYieldOverrides: HighYieldOverrides;
+  jumpTargetSignal: {
+    seq: number;
+    noteId: string;
+    blockId?: string | null;
+    snippet?: string;
+    charOffset?: number;
+  } | null;
 
   // Split-screen, Format Painter, Lecture Mode, Backups
   splitScreenNoteId: string | null;
@@ -165,28 +215,77 @@ interface AppState {
   moveFolder: (folderId: string, newParentId: string | null) => void;
 
   // Flashcards
-  addFlashcard: (card: Omit<Flashcard, 'id' | 'createdAt' | 'lastReviewedAt' | 'repetitions'>) => Flashcard;
+  addFlashcard: (
+    card: Omit<Flashcard, 'id' | 'createdAt' | 'lastReviewedAt' | 'repetitions'> &
+      Partial<Pick<Flashcard, 'lastReviewedAt' | 'repetitions'>>
+  ) => Flashcard;
   updateFlashcard: (cardId: string, patch: Partial<Flashcard>) => void;
   deleteFlashcard: (cardId: string) => void;
+  reviewFlashcard: (cardId: string, rating: FlashcardRating) => void;
+  duplicateFlashcard: (cardId: string) => Flashcard | null;
+  moveFlashcardCollection: (
+    cardId: string,
+    target: {
+      notebookId?: string | null;
+      notebookName?: string;
+      subjectId?: string | null;
+      subjectName?: string;
+      topic?: string;
+      preserveOrigin?: boolean;
+      noteId?: string | null;
+      noteTitle?: string;
+    }
+  ) => void;
+
+  // Gemini AI Assistant & AI Flashcard Actions
+  openAiAssistant: (opts?: { context?: NoteAiContextPayload | null; initialPrompt?: string }) => void;
+  closeAiAssistant: () => void;
+  setAiActiveContext: (ctx: NoteAiContextPayload | null) => void;
+  refreshAiKeyPresence: () => void;
+  updateAiPreferences: (patch: Partial<AiPreferences>) => void;
+  createAiConversation: (opts?: { title?: string; noteId?: string | null; noteTitle?: string }) => AiConversation;
+  selectAiConversation: (id: string) => void;
+  renameAiConversation: (id: string, title: string) => void;
+  deleteAiConversation: (id: string) => void;
+  appendAiMessage: (conversationId: string, msg: AiChatMessage) => void;
+  updateAiMessage: (conversationId: string, messageId: string, patch: Partial<AiChatMessage>) => void;
+  requestLiveAiContextCapture: (purpose: 'ai' | 'flashcard') => void;
+  openFlashcardGenerator: (req: Omit<FlashcardGeneratorRequest, 'seq'>) => void;
+  closeFlashcardGenerator: () => void;
+  insertAiResponseIntoNote: (payload: Omit<InsertAiContentPayload, 'seq'>) => void;
+  clearInsertAiContentSignal: () => void;
 
   // Templates
   saveTemplate: (tpl: MedicalTemplate) => void;
   deleteTemplate: (tplId: string) => void;
 
-  // Settings, Shortcuts & Smart Collections
+  // Settings, Shortcuts & Ribbon
   updateSettings: (patch: Partial<AppSettings>) => void;
+  setRibbonHidden: (hidden: boolean) => void;
+  toggleRibbon: () => void;
   updateShortcut: (shortcutId: string, patch: Partial<ColorShortcut>) => void;
   addShortcut: (shortcut: ColorShortcut) => void;
   removeShortcut: (shortcutId: string) => void;
   restoreDefaultShortcuts: () => void;
   updateCommandShortcut: (id: CommandActionId, patch: Partial<CommandShortcut>) => void;
   restoreDefaultCommandShortcuts: () => void;
-  addSmartCollection: (collection: SmartCollection) => void;
-  deleteSmartCollection: (collectionId: string) => void;
   addEditorPreset: (preset: EditorPreset) => void;
   deleteEditorPreset: (presetId: string) => void;
   addCustomWord: (word: string) => void;
   removeCustomWord: (word: string) => void;
+
+  // Centralized High-Yield Notes
+  rebuildHighYieldIndex: () => void;
+  assignHighYieldNoteTopic: (noteId: string, assignment: HighYieldNoteAssignment) => void;
+  updateHighYieldEntryOverride: (entryId: string, patch: Partial<HighYieldEntryOverride>) => void;
+  resetHighYieldEntryOverride: (entryId: string) => void;
+  jumpToHighYieldSource: (opts: {
+    noteId: string;
+    blockId?: string | null;
+    snippet?: string;
+    charOffset?: number;
+  }) => void;
+  clearJumpTargetSignal: () => void;
 
   // Search history
   addSearchTerm: (term: string) => void;
@@ -208,7 +307,6 @@ interface AppState {
   setGlobalSearchOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setQuickCaptureOpen: (open: boolean) => void;
-  setSmartCollectionModalOpen: (open: boolean) => void;
   setBacklinksPanelOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean, tab?: AppState['settingsTab']) => void;
   setTocOpen: (open: boolean) => void;
@@ -220,6 +318,41 @@ interface AppState {
 }
 
 const noteSaveTimers = new Map<string, number>();
+const LS_AI_CONVERSATIONS_KEY = 'remonote-ai-conversations-v1';
+
+function loadSavedAiConversations(): AiConversation[] {
+  try {
+    const raw = window.localStorage.getItem(LS_AI_CONVERSATIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as AiConversation[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistAiConversations(conversations: AiConversation[]): void {
+  // Store image blobs over 16KB in IndexedDB mediaAssets to avoid localStorage quota issues
+  const slimmed = conversations.slice(0, 30).map((conv) => ({
+    ...conv,
+    messages: conv.messages.slice(-50).map((m) => ({
+      ...m,
+      attachments: m.attachments?.map((att) => {
+        if (att.dataUrl && att.dataUrl.length > 16_000) {
+          const assetId = att.assetId || `ai-att-${att.id}`;
+          void saveMediaAsset(assetId, att.dataUrl);
+          return { ...att, assetId, dataUrl: '' };
+        }
+        return att;
+      }),
+    })),
+  }));
+  try {
+    window.localStorage.setItem(LS_AI_CONVERSATIONS_KEY, JSON.stringify(slimmed));
+  } catch {
+    // Ignore quota failure
+  }
+}
 
 function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -241,13 +374,26 @@ export const useAppStore = create<AppState>((set, get) => ({
   globalSearchOpen: false,
   commandPaletteOpen: false,
   quickCaptureOpen: false,
-  smartCollectionModalOpen: false,
   backlinksPanelOpen: false,
   settingsOpen: false,
   settingsTab: 'appearance',
   tocOpen: false,
   distractionFree: false,
   focusPrevLayout: null,
+
+  aiDrawerOpen: false,
+  aiConversations: [],
+  activeAiConversationId: null,
+  aiActiveContext: null,
+  aiPrefs: DEFAULT_AI_PREFERENCES,
+  aiHasApiKey: false,
+  captureContextRequestSignal: null,
+  flashcardGeneratorRequest: null,
+  insertAiContentSignal: null,
+
+  highYieldCacheByNote: {},
+  highYieldOverrides: { noteAssignments: {}, entryEdits: {} },
+  jumpTargetSignal: null,
 
   splitScreenNoteId: null,
   splitRatio: 0.5,
@@ -266,40 +412,88 @@ export const useAppStore = create<AppState>((set, get) => ({
         loadRecoveryCheckpoint(),
       ]);
 
+      const existingHyCache = loadHighYieldCache();
+      const hyOverrides = loadHighYieldOverrides();
+      const lsRibbonFlag = loadRibbonHiddenFlag();
+      const aiPrefs = loadAiPreferences();
+      const aiHasApiKey = Boolean(loadSavedGeminiApiKey());
+      const rawAiConvs = loadSavedAiConversations();
+
+      // Rehydrate any oversized AI chat image attachments from IndexedDB
+      const aiConversations = await Promise.all(
+        rawAiConvs.map(async (conv) => ({
+          ...conv,
+          messages: await Promise.all(
+            conv.messages.map(async (m) => {
+              if (!m.attachments || m.attachments.length === 0) return m;
+              const rehydrated = await Promise.all(
+                m.attachments.map(async (att) => {
+                  if (!att.dataUrl && att.assetId) {
+                    const loaded = await loadMediaAsset(att.assetId);
+                    if (loaded) return { ...att, dataUrl: loaded };
+                  }
+                  return att;
+                })
+              );
+              return { ...m, attachments: rehydrated };
+            })
+          ),
+        }))
+      );
+
       if (!data.initialized) {
+        const initSettings: AppSettings = {
+          ...DEFAULT_SETTINGS,
+          ribbonHidden: lsRibbonFlag ?? DEFAULT_SETTINGS.ribbonHidden,
+        };
+        const normalizedSeedCards = SEED_FLASHCARDS.map((c) =>
+          normalizeFlashcard(c, SEED_NOTES, SEED_FOLDERS)
+        );
         await clearAndRestoreWorkspace({
           notes: SEED_NOTES,
           folders: SEED_FOLDERS,
-          flashcards: SEED_FLASHCARDS,
+          flashcards: normalizedSeedCards,
           templates: BUILTIN_TEMPLATES,
-          settings: DEFAULT_SETTINGS,
+          settings: initSettings,
         });
+        const hyCache = buildInitialHighYieldCache(SEED_NOTES, existingHyCache);
+        saveHighYieldCache(hyCache);
         set({
           isHydrated: true,
           notes: SEED_NOTES,
           folders: SEED_FOLDERS,
-          flashcards: SEED_FLASHCARDS,
+          flashcards: normalizedSeedCards,
           templates: BUILTIN_TEMPLATES,
-          settings: DEFAULT_SETTINGS,
-          activeNoteId: DEFAULT_SETTINGS.lastOpenedNoteId,
+          settings: initSettings,
+          activeNoteId: initSettings.lastOpenedNoteId,
           activeView: { type: 'folder', folderId: 'fld-arrhythmias' },
+          highYieldCacheByNote: hyCache,
+          highYieldOverrides: hyOverrides,
+          aiPrefs,
+          aiHasApiKey,
+          aiConversations,
+          activeAiConversationId: aiConversations[0]?.id ?? null,
           lastSavedAt: Date.now(),
           autoBackups,
           recoveryCheckpoint: null,
         });
       } else {
         const rawSettings = (data.settings || {}) as Partial<AppSettings>;
+        const persistedCommands =
+          rawSettings.commandShortcuts && rawSettings.commandShortcuts.length > 0
+            ? rawSettings.commandShortcuts
+            : DEFAULT_COMMAND_SHORTCUTS;
+        const missingCommands = DEFAULT_COMMAND_SHORTCUTS.filter(
+          (def) => !persistedCommands.some((c) => c.id === def.id)
+        );
         const settings: AppSettings = {
           ...DEFAULT_SETTINGS,
           ...rawSettings,
-          commandShortcuts:
-            rawSettings.commandShortcuts && rawSettings.commandShortcuts.length > 0
-              ? rawSettings.commandShortcuts
-              : DEFAULT_COMMAND_SHORTCUTS,
-          smartCollections:
-            rawSettings.smartCollections && rawSettings.smartCollections.length > 0
-              ? rawSettings.smartCollections
-              : DEFAULT_SMART_COLLECTIONS,
+          ribbonHidden:
+            lsRibbonFlag !== null
+              ? lsRibbonFlag
+              : Boolean(rawSettings.ribbonHidden ?? DEFAULT_SETTINGS.ribbonHidden),
+          commandShortcuts: [...persistedCommands, ...missingCommands],
           openTabs: Array.isArray(rawSettings.openTabs)
             ? rawSettings.openTabs
             : DEFAULT_SETTINGS.openTabs,
@@ -310,6 +504,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         bilingualSpellchecker.syncCustomDictionary(settings.customDictionary || []);
         const notes = data.notes.length > 0 ? data.notes : [];
         const templates = data.templates.length > 0 ? data.templates : BUILTIN_TEMPLATES;
+        const normalizedCards = (data.flashcards || []).map((c) =>
+          normalizeFlashcard(c, notes, data.folders)
+        );
 
         // Filter persisted openTabs to existing non-trashed notes
         const validNoteIds = new Set(notes.filter((n) => !n.isTrashed).map((n) => n.id));
@@ -335,15 +532,24 @@ export const useAppStore = create<AppState>((set, get) => ({
           }
         }
 
+        const hyCache = buildInitialHighYieldCache(notes, existingHyCache);
+        saveHighYieldCache(hyCache);
+
         set({
           isHydrated: true,
           notes,
           folders: data.folders,
-          flashcards: data.flashcards,
+          flashcards: normalizedCards,
           templates,
           settings,
           activeNoteId: initialActiveId,
           activeView: { type: 'all' },
+          highYieldCacheByNote: hyCache,
+          highYieldOverrides: hyOverrides,
+          aiPrefs,
+          aiHasApiKey,
+          aiConversations,
+          activeAiConversationId: aiConversations[0]?.id ?? null,
           searchHistory: data.searchHistory,
           lastSavedAt: Date.now(),
           autoBackups,
@@ -352,14 +558,19 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     } catch (err) {
       console.error('Hydration failed, falling back to defaults:', err);
+      const hyCache = buildInitialHighYieldCache(SEED_NOTES, {});
       set({
         isHydrated: true,
         notes: SEED_NOTES,
         folders: SEED_FOLDERS,
-        flashcards: SEED_FLASHCARDS,
+        flashcards: SEED_FLASHCARDS.map((c) => normalizeFlashcard(c, SEED_NOTES, SEED_FOLDERS)),
         templates: BUILTIN_TEMPLATES,
         settings: DEFAULT_SETTINGS,
         activeNoteId: SEED_NOTES[0].id,
+        highYieldCacheByNote: hyCache,
+        aiPrefs: loadAiPreferences(),
+        aiHasApiKey: Boolean(loadSavedGeminiApiKey()),
+        aiConversations: loadSavedAiConversations(),
       });
     }
   },
@@ -543,10 +754,20 @@ export const useAppStore = create<AppState>((set, get) => ({
       openTabs: nextTabs,
       lastOpenedNoteId: openImmediately ? newNote.id : settings.lastOpenedNoteId,
     };
+    const nextHyCache = {
+      ...get().highYieldCacheByNote,
+      [newNote.id]: {
+        noteId: newNote.id,
+        noteUpdatedAt: newNote.updatedAt,
+        items: extractHighYieldItemsForNote(newNote),
+      },
+    };
+    saveHighYieldCache(nextHyCache);
     set({
       notes: [newNote, ...notes],
       activeNoteId: openImmediately ? newNote.id : get().activeNoteId,
       settings: updatedSettings,
+      highYieldCacheByNote: nextHyCache,
       saveStatus: 'saved',
       lastSavedAt: now,
     });
@@ -585,6 +806,30 @@ export const useAppStore = create<AppState>((set, get) => ({
         updatedAt: now,
       };
 
+      // Incremental single-note High-Yield synchronization (only re-extracts the edited note)
+      let nextHyCache = state.highYieldCacheByNote;
+      const needsHySync =
+        patch.contentJSON !== undefined ||
+        patch.isTrashed !== undefined ||
+        patch.folderId !== undefined;
+      if (needsHySync) {
+        nextHyCache = { ...state.highYieldCacheByNote };
+        if (updated.isTrashed) {
+          delete nextHyCache[noteId];
+        } else if (patch.contentJSON !== undefined || !nextHyCache[noteId]) {
+          nextHyCache[noteId] = {
+            noteId,
+            noteUpdatedAt: now,
+            items: extractHighYieldItemsForNote(updated),
+          };
+        } else {
+          nextHyCache[noteId] = {
+            ...nextHyCache[noteId],
+            noteUpdatedAt: now,
+          };
+        }
+      }
+
       if (patch.contentJSON) {
         void saveRecoveryCheckpoint({
           noteId,
@@ -603,6 +848,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           const latest = get().notes.find((n) => n.id === noteId);
           if (latest) {
             await saveNoteToDB(latest);
+            saveHighYieldCache(get().highYieldCacheByNote);
             await clearRecoveryCheckpoint();
             set({ saveStatus: 'saved', lastSavedAt: Date.now() });
           }
@@ -614,6 +860,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
       return {
         notes: state.notes.map((n) => (n.id === noteId ? updated : n)),
+        highYieldCacheByNote: nextHyCache,
         saveStatus: 'saving',
       };
     });
@@ -656,7 +903,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       lastOpenedAt: now,
       versions: [],
     };
-    set({ notes: [copy, ...notes] });
+    const nextHyCache = {
+      ...get().highYieldCacheByNote,
+      [copy.id]: {
+        noteId: copy.id,
+        noteUpdatedAt: copy.updatedAt,
+        items: extractHighYieldItemsForNote(copy),
+      },
+    };
+    saveHighYieldCache(nextHyCache);
+    set({ notes: [copy, ...notes], highYieldCacheByNote: nextHyCache });
     void saveNoteToDB(copy);
     return copy;
   },
@@ -667,7 +923,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     const updatedNotes = get().notes.map((n) =>
       idSet.has(n.id) ? { ...n, folderId, isTrashed: false, isArchived: false, updatedAt: now } : n
     );
-    set({ notes: updatedNotes });
+    const nextHyCache = { ...get().highYieldCacheByNote };
+    for (const n of updatedNotes) {
+      if (idSet.has(n.id)) {
+        nextHyCache[n.id] = {
+          noteId: n.id,
+          noteUpdatedAt: now,
+          items: nextHyCache[n.id]?.items || extractHighYieldItemsForNote(n),
+        };
+      }
+    }
+    saveHighYieldCache(nextHyCache);
+    set({ notes: updatedNotes, highYieldCacheByNote: nextHyCache });
     void saveNotesBatchToDB(updatedNotes.filter((n) => idSet.has(n.id)));
   },
 
@@ -688,10 +955,14 @@ export const useAppStore = create<AppState>((set, get) => ({
         openTabs: nextTabs,
         lastOpenedNoteId: nextActive,
       };
+      const nextHyCache = { ...state.highYieldCacheByNote };
+      for (const id of idSet) delete nextHyCache[id];
+      saveHighYieldCache(nextHyCache);
       void saveSettingsToDB(updatedSettings);
       return {
         notes: updatedNotes,
         settings: updatedSettings,
+        highYieldCacheByNote: nextHyCache,
         activeNoteId: nextActive,
         splitScreenNoteId:
           state.splitScreenNoteId && idSet.has(state.splitScreenNoteId)
@@ -712,7 +983,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     const updatedNotes = get().notes.map((n) =>
       idSet.has(n.id) ? { ...n, isTrashed: false, trashedAt: null, isArchived: false, updatedAt: now } : n
     );
-    set({ notes: updatedNotes });
+    const nextHyCache = { ...get().highYieldCacheByNote };
+    for (const n of updatedNotes) {
+      if (idSet.has(n.id)) {
+        nextHyCache[n.id] = {
+          noteId: n.id,
+          noteUpdatedAt: now,
+          items: extractHighYieldItemsForNote(n),
+        };
+      }
+    }
+    saveHighYieldCache(nextHyCache);
+    set({ notes: updatedNotes, highYieldCacheByNote: nextHyCache });
     void saveNotesBatchToDB(updatedNotes.filter((n) => idSet.has(n.id)));
   },
 
@@ -730,10 +1012,26 @@ export const useAppStore = create<AppState>((set, get) => ({
         closedTabHistory: (state.settings.closedTabHistory || []).filter((id) => !idSet.has(id)),
         lastOpenedNoteId: nextActive,
       };
+      const nextHyCache = { ...state.highYieldCacheByNote };
+      const nextOverrides: HighYieldOverrides = {
+        noteAssignments: { ...state.highYieldOverrides.noteAssignments },
+        entryEdits: { ...state.highYieldOverrides.entryEdits },
+      };
+      for (const id of idSet) {
+        delete nextHyCache[id];
+        delete nextOverrides.noteAssignments[id];
+        for (const entryKey of Object.keys(nextOverrides.entryEdits)) {
+          if (entryKey.startsWith(`${id}::`)) delete nextOverrides.entryEdits[entryKey];
+        }
+      }
+      saveHighYieldCache(nextHyCache);
+      saveHighYieldOverrides(nextOverrides);
       void saveSettingsToDB(updatedSettings);
       return {
         notes: state.notes.filter((n) => !idSet.has(n.id)),
         settings: updatedSettings,
+        highYieldCacheByNote: nextHyCache,
+        highYieldOverrides: nextOverrides,
         activeNoteId: nextActive,
         splitScreenNoteId:
           state.splitScreenNoteId && idSet.has(state.splitScreenNoteId)
@@ -986,13 +1284,31 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   addFlashcard: (card) => {
-    const newCard: Flashcard = {
-      ...card,
-      id: uid('fc'),
-      createdAt: Date.now(),
-      lastReviewedAt: null,
-      repetitions: 0,
-    };
+    const id = uid('fc');
+    const now = Date.now();
+    const { notes, folders } = get();
+    const imageAssetId =
+      card.imageDataUrl && card.imageDataUrl.trim()
+        ? card.imageAssetId || `fc-img-${id}`
+        : card.imageAssetId ?? null;
+
+    if (imageAssetId && card.imageDataUrl) {
+      void saveMediaAsset(imageAssetId, card.imageDataUrl);
+    }
+
+    const newCard = normalizeFlashcard(
+      {
+        ...card,
+        id,
+        imageAssetId,
+        createdAt: now,
+        updatedAt: now,
+        lastReviewedAt: card.lastReviewedAt ?? null,
+        repetitions: card.repetitions ?? 0,
+      },
+      notes,
+      folders
+    );
     set((state) => ({ flashcards: [newCard, ...state.flashcards] }));
     void saveFlashcardToDB(newCard);
     return newCard;
@@ -1000,10 +1316,26 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   updateFlashcard: (cardId, patch) => {
     let updated: Flashcard | null = null;
+    const now = Date.now();
     set((state) => ({
       flashcards: state.flashcards.map((c) => {
         if (c.id === cardId) {
-          updated = { ...c, ...patch };
+          let imageAssetId = patch.imageAssetId !== undefined ? patch.imageAssetId : c.imageAssetId;
+          if (patch.imageDataUrl && patch.imageDataUrl.trim()) {
+            imageAssetId = imageAssetId || `fc-img-${cardId}`;
+            void saveMediaAsset(imageAssetId, patch.imageDataUrl);
+          } else if (patch.imageDataUrl === null || patch.imageDataUrl === '') {
+            if (c.imageAssetId) void deleteMediaAsset(c.imageAssetId);
+            imageAssetId = null;
+          }
+          updated = {
+            ...c,
+            ...patch,
+            imageAssetId,
+            // Always preserve review history unless explicitly provided
+            reviewHistory: patch.reviewHistory ?? c.reviewHistory ?? [],
+            updatedAt: now,
+          };
           return updated;
         }
         return c;
@@ -1013,11 +1345,218 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   deleteFlashcard: (cardId) => {
+    const existing = get().flashcards.find((c) => c.id === cardId);
+    if (existing?.imageAssetId) {
+      void deleteMediaAsset(existing.imageAssetId);
+    }
     set((state) => ({
       flashcards: state.flashcards.filter((c) => c.id !== cardId),
     }));
     void deleteFlashcardFromDB(cardId);
   },
+
+  reviewFlashcard: (cardId, rating) => {
+    let updated: Flashcard | null = null;
+    set((state) => ({
+      flashcards: state.flashcards.map((c) => {
+        if (c.id === cardId) {
+          updated = rateFlashcard(c, rating);
+          return updated;
+        }
+        return c;
+      }),
+    }));
+    if (updated) void saveFlashcardToDB(updated);
+  },
+
+  duplicateFlashcard: (cardId) => {
+    const src = get().flashcards.find((c) => c.id === cardId);
+    if (!src) return null;
+    const id = uid('fc');
+    const now = Date.now();
+    const imageAssetId = src.imageDataUrl ? `fc-img-${id}` : null;
+    if (imageAssetId && src.imageDataUrl) {
+      void saveMediaAsset(imageAssetId, src.imageDataUrl);
+    }
+    const copy: Flashcard = {
+      ...structuredClone(src),
+      id,
+      front: `${src.front} (Copy)`,
+      imageAssetId,
+      createdAt: now,
+      updatedAt: now,
+      lastReviewedAt: null,
+      repetitions: 0,
+      status: 'new',
+      stability: 0,
+      intervalDays: 0,
+      lapses: 0,
+      nextReviewAt: null,
+      reviewHistory: [],
+    };
+    set((state) => ({ flashcards: [copy, ...state.flashcards] }));
+    void saveFlashcardToDB(copy);
+    return copy;
+  },
+
+  moveFlashcardCollection: (cardId, target) => {
+    const existing = get().flashcards.find((c) => c.id === cardId);
+    if (!existing) return;
+    const preserveOrigin = target.preserveOrigin !== false;
+    get().updateFlashcard(cardId, {
+      notebookId: target.notebookId !== undefined ? target.notebookId : existing.notebookId,
+      notebookName: target.notebookName !== undefined ? target.notebookName : existing.notebookName,
+      subjectId: target.subjectId !== undefined ? target.subjectId : existing.subjectId,
+      subjectName: target.subjectName !== undefined ? target.subjectName : existing.subjectName,
+      topic: target.topic !== undefined ? target.topic : existing.topic,
+      noteId: preserveOrigin ? existing.noteId : target.noteId ?? existing.noteId,
+      noteTitle: preserveOrigin ? existing.noteTitle : target.noteTitle ?? existing.noteTitle,
+      sourceNoteId: existing.sourceNoteId ?? existing.noteId,
+      sourceNoteTitle: existing.sourceNoteTitle ?? existing.noteTitle,
+    });
+  },
+
+  openAiAssistant: (opts) => {
+    set((state) => {
+      const nextContext = opts?.context !== undefined ? opts.context : state.aiActiveContext;
+      let nextConvs = state.aiConversations;
+      let nextActiveId = state.activeAiConversationId;
+      if (!nextActiveId || !nextConvs.some((c) => c.id === nextActiveId)) {
+        const now = Date.now();
+        const created: AiConversation = {
+          id: uid('ai'),
+          title: nextContext?.noteTitle ? `Study: ${nextContext.noteTitle.slice(0, 32)}` : 'New Medical Chat',
+          createdAt: now,
+          updatedAt: now,
+          noteId: nextContext?.noteId ?? null,
+          noteTitle: nextContext?.noteTitle,
+          messages: [],
+        };
+        nextConvs = [created, ...nextConvs];
+        nextActiveId = created.id;
+        persistAiConversations(nextConvs);
+      }
+      return {
+        aiDrawerOpen: true,
+        aiActiveContext: nextContext,
+        aiConversations: nextConvs,
+        activeAiConversationId: nextActiveId,
+        aiHasApiKey: Boolean(loadSavedGeminiApiKey()),
+      };
+    });
+  },
+
+  closeAiAssistant: () => set({ aiDrawerOpen: false }),
+
+  setAiActiveContext: (ctx) => set({ aiActiveContext: ctx }),
+
+  refreshAiKeyPresence: () => set({ aiHasApiKey: Boolean(loadSavedGeminiApiKey()) }),
+
+  updateAiPreferences: (patch) => {
+    const next = { ...get().aiPrefs, ...patch };
+    saveAiPreferences(next);
+    set({ aiPrefs: next });
+  },
+
+  createAiConversation: (opts) => {
+    const now = Date.now();
+    const conv: AiConversation = {
+      id: uid('ai'),
+      title: opts?.title?.trim() || (opts?.noteTitle ? `Study: ${opts.noteTitle.slice(0, 32)}` : 'New Medical Chat'),
+      createdAt: now,
+      updatedAt: now,
+      noteId: opts?.noteId ?? get().aiActiveContext?.noteId ?? null,
+      noteTitle: opts?.noteTitle ?? get().aiActiveContext?.noteTitle,
+      messages: [],
+    };
+    const next = [conv, ...get().aiConversations];
+    persistAiConversations(next);
+    set({ aiConversations: next, activeAiConversationId: conv.id });
+    return conv;
+  },
+
+  selectAiConversation: (id) => set({ activeAiConversationId: id }),
+
+  renameAiConversation: (id, title) => {
+    const clean = title.trim();
+    if (!clean) return;
+    const next = get().aiConversations.map((c) =>
+      c.id === id ? { ...c, title: clean, updatedAt: Date.now() } : c
+    );
+    persistAiConversations(next);
+    set({ aiConversations: next });
+  },
+
+  deleteAiConversation: (id) => {
+    const next = get().aiConversations.filter((c) => c.id !== id);
+    const active =
+      get().activeAiConversationId === id ? next[0]?.id ?? null : get().activeAiConversationId;
+    persistAiConversations(next);
+    set({ aiConversations: next, activeAiConversationId: active });
+  },
+
+  appendAiMessage: (conversationId, msg) => {
+    const now = Date.now();
+    const next = get().aiConversations.map((c) => {
+      if (c.id !== conversationId) return c;
+      const shouldAutoTitle =
+        c.messages.length === 0 &&
+        msg.role === 'user' &&
+        msg.text.trim().length > 0 &&
+        (c.title === 'New Medical Chat' || c.title.startsWith('Study:'));
+      return {
+        ...c,
+        title: shouldAutoTitle ? msg.text.trim().slice(0, 42) : c.title,
+        updatedAt: now,
+        messages: [...c.messages, msg],
+      };
+    });
+    persistAiConversations(next);
+    set({ aiConversations: next });
+  },
+
+  updateAiMessage: (conversationId, messageId, patch) => {
+    const now = Date.now();
+    const next = get().aiConversations.map((c) =>
+      c.id === conversationId
+        ? {
+            ...c,
+            updatedAt: now,
+            messages: c.messages.map((m) => (m.id === messageId ? { ...m, ...patch } : m)),
+          }
+        : c
+    );
+    persistAiConversations(next);
+    set({ aiConversations: next });
+  },
+
+  requestLiveAiContextCapture: (purpose) =>
+    set((state) => ({
+      captureContextRequestSignal: {
+        seq: (state.captureContextRequestSignal?.seq || 0) + 1,
+        purpose,
+      },
+    })),
+
+  openFlashcardGenerator: (req) =>
+    set((state) => ({
+      flashcardGeneratorRequest: {
+        ...req,
+        seq: (state.flashcardGeneratorRequest?.seq || 0) + 1,
+      },
+    })),
+
+  closeFlashcardGenerator: () => set({ flashcardGeneratorRequest: null }),
+
+  insertAiResponseIntoNote: (payload) =>
+    set((state) => ({
+      insertAiContentSignal: {
+        ...payload,
+        seq: (state.insertAiContentSignal?.seq || 0) + 1,
+      },
+    })),
+
+  clearInsertAiContentSignal: () => set({ insertAiContentSignal: null }),
 
   saveTemplate: (tpl) => {
     set((state) => {
@@ -1044,9 +1583,23 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (patch.customDictionary) {
         bilingualSpellchecker.syncCustomDictionary(next.customDictionary || []);
       }
+      if (patch.ribbonHidden !== undefined) {
+        saveRibbonHiddenFlag(Boolean(patch.ribbonHidden));
+      }
       void saveSettingsToDB(next);
       return { settings: next };
     });
+  },
+
+  setRibbonHidden: (hidden) => {
+    saveRibbonHiddenFlag(hidden);
+    get().updateSettings({ ribbonHidden: hidden });
+  },
+
+  toggleRibbon: () => {
+    const next = !Boolean(get().settings.ribbonHidden);
+    saveRibbonHiddenFlag(next);
+    get().updateSettings({ ribbonHidden: next });
   },
 
   updateShortcut: (shortcutId, patch) => {
@@ -1158,38 +1711,105 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().updateSettings({ commandShortcuts: structuredClone(DEFAULT_COMMAND_SHORTCUTS) });
   },
 
-  addSmartCollection: (collection) => {
-    const { settings } = get();
-    const existing = settings.smartCollections || [];
-    const exists = existing.some((c) => c.id === collection.id);
-    const next = exists
-      ? existing.map((c) => (c.id === collection.id ? collection : c))
-      : [...existing, collection];
-    get().updateSettings({ smartCollections: next });
+  rebuildHighYieldIndex: () => {
+    const fresh = buildInitialHighYieldCache(get().notes, {});
+    saveHighYieldCache(fresh);
+    set({ highYieldCacheByNote: fresh });
   },
 
-  deleteSmartCollection: (collectionId) => {
-    const { settings, activeView } = get();
-    get().updateSettings({
-      smartCollections: (settings.smartCollections || []).filter((c) => c.id !== collectionId),
+  assignHighYieldNoteTopic: (noteId, assignment) => {
+    set((state) => {
+      const prev = state.highYieldOverrides;
+      const mergedNoteAssign: HighYieldNoteAssignment = {
+        ...prev.noteAssignments[noteId],
+        ...assignment,
+      };
+      if (!mergedNoteAssign.subjectName?.trim()) delete mergedNoteAssign.subjectName;
+      if (!mergedNoteAssign.topicName?.trim()) delete mergedNoteAssign.topicName;
+
+      const nextAssignments = { ...prev.noteAssignments };
+      if (!mergedNoteAssign.subjectName && !mergedNoteAssign.topicName) {
+        delete nextAssignments[noteId];
+      } else {
+        nextAssignments[noteId] = mergedNoteAssign;
+      }
+
+      const nextOverrides: HighYieldOverrides = {
+        ...prev,
+        noteAssignments: nextAssignments,
+      };
+      saveHighYieldOverrides(nextOverrides);
+      return { highYieldOverrides: nextOverrides };
     });
-    if (activeView.type === 'smart-collection' && activeView.collectionId === collectionId) {
-      set({ activeView: { type: 'all' } });
-    }
   },
+
+  updateHighYieldEntryOverride: (entryId, patch) => {
+    set((state) => {
+      const prev = state.highYieldOverrides;
+      const nextEdit: HighYieldEntryOverride = {
+        ...prev.entryEdits[entryId],
+        ...patch,
+      };
+      const nextOverrides: HighYieldOverrides = {
+        ...prev,
+        entryEdits: {
+          ...prev.entryEdits,
+          [entryId]: nextEdit,
+        },
+      };
+      saveHighYieldOverrides(nextOverrides);
+      return { highYieldOverrides: nextOverrides };
+    });
+  },
+
+  resetHighYieldEntryOverride: (entryId) => {
+    set((state) => {
+      const prev = state.highYieldOverrides;
+      const nextEdits = { ...prev.entryEdits };
+      delete nextEdits[entryId];
+      const nextOverrides: HighYieldOverrides = {
+        ...prev,
+        entryEdits: nextEdits,
+      };
+      saveHighYieldOverrides(nextOverrides);
+      return { highYieldOverrides: nextOverrides };
+    });
+  },
+
+  jumpToHighYieldSource: (opts) => {
+    const prevSeq = get().jumpTargetSignal?.seq || 0;
+    get().openNote(opts.noteId);
+    set({
+      jumpTargetSignal: {
+        seq: prevSeq + 1,
+        noteId: opts.noteId,
+        blockId: opts.blockId ?? null,
+        snippet: opts.snippet,
+        charOffset: opts.charOffset,
+      },
+    });
+  },
+
+  clearJumpTargetSignal: () => set({ jumpTargetSignal: null }),
 
   restoreFullWorkspace: async (payload) => {
     // Save safety snapshot before overwriting workspace
     await get().createAutoBackupNow('Pre-restore safety backup');
     const mergedSettings = { ...DEFAULT_SETTINGS, ...payload.settings };
     bilingualSpellchecker.syncCustomDictionary(mergedSettings.customDictionary || []);
-    await clearAndRestoreWorkspace({ ...payload, settings: mergedSettings });
+    const normalizedCards = (payload.flashcards || []).map((c) =>
+      normalizeFlashcard(c, payload.notes, payload.folders)
+    );
+    await clearAndRestoreWorkspace({ ...payload, flashcards: normalizedCards, settings: mergedSettings });
+    const hyCache = buildInitialHighYieldCache(payload.notes, {});
+    saveHighYieldCache(hyCache);
     set({
       notes: payload.notes,
       folders: payload.folders,
-      flashcards: payload.flashcards,
+      flashcards: normalizedCards,
       templates: payload.templates,
       settings: mergedSettings,
+      highYieldCacheByNote: hyCache,
       activeNoteId: payload.notes[0]?.id ?? null,
       splitScreenNoteId: null,
     });
@@ -1250,7 +1870,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   setGlobalSearchOpen: (open) => set({ globalSearchOpen: open }),
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
   setQuickCaptureOpen: (open) => set({ quickCaptureOpen: open }),
-  setSmartCollectionModalOpen: (open) => set({ smartCollectionModalOpen: open }),
   setBacklinksPanelOpen: (open) => set({ backlinksPanelOpen: open }),
   setSettingsOpen: (open, tab) =>
     set((state) => ({

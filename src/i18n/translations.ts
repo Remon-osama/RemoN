@@ -186,8 +186,13 @@ const en = {
   commandPalette: 'Command Palette',
   commandPalettePlaceholder: 'Type a command, note title, or folder...',
   knowledgeGraph: 'Knowledge Graph',
-  smartCollections: 'Smart Collections',
-  newCollection: 'New Smart Collection',
+  highYieldNotes: 'HIGH-YIELD NOTES',
+  allHighYield: 'All High-Yield Notes',
+  hideRibbon: 'Hide Ribbon',
+  showRibbon: 'Show Ribbon',
+  rebuildHighYield: 'Sync & Rebuild',
+  jumpToSource: 'Jump to source',
+  assignTopic: 'Assign Subject / Topic',
   quickCapture: 'Quick Capture',
   lectureMode: 'Lecture Mode',
   splitScreen: 'Split Screen',
@@ -197,6 +202,15 @@ const en = {
   comments: 'Comments',
   reopenTab: 'Reopen Closed Tab',
   focusMode: 'Focus Mode',
+
+  // AI Assistant & AI Flashcards
+  tabAi: 'AI Assistant Settings',
+  aiAssistant: 'Gemini AI Assistant',
+  askAi: 'Ask AI',
+  generateFlashcard: 'Generate Flashcard',
+  reviewThisNote: 'Review this Note',
+  reviewThisSubject: 'Review this Subject',
+  reviewWholeNotebook: 'Review entire Notebook',
 };
 
 const es: typeof en = {
@@ -378,8 +392,13 @@ const es: typeof en = {
   commandPalette: 'Paleta de Comandos',
   commandPalettePlaceholder: 'Escribe un comando, nota o carpeta...',
   knowledgeGraph: 'Grafo de Conocimiento',
-  smartCollections: 'Colecciones Inteligentes',
-  newCollection: 'Nueva Colección',
+  highYieldNotes: 'NOTAS DE ALTO RENDIMIENTO',
+  allHighYield: 'Todas las Notas Clave',
+  hideRibbon: 'Ocultar Barra',
+  showRibbon: 'Mostrar Barra',
+  rebuildHighYield: 'Sincronizar',
+  jumpToSource: 'Ir a la fuente',
+  assignTopic: 'Asignar Materia / Tema',
   quickCapture: 'Captura Rápida',
   lectureMode: 'Modo Clase / Lectura',
   splitScreen: 'Pantalla Dividida',
@@ -389,6 +408,15 @@ const es: typeof en = {
   comments: 'Comentarios',
   reopenTab: 'Reabrir Pestaña Cerrada',
   focusMode: 'Modo Enfoque',
+
+  // AI Assistant & AI Flashcards
+  tabAi: 'Asistente IA Gemini',
+  aiAssistant: 'Asistente IA Gemini',
+  askAi: 'Preguntar a IA',
+  generateFlashcard: 'Generar Tarjeta IA',
+  reviewThisNote: 'Repasar esta Nota',
+  reviewThisSubject: 'Repasar esta Materia',
+  reviewWholeNotebook: 'Repasar todo el Cuaderno',
 };
 
 const pt: typeof en = {

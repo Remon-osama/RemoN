@@ -26,6 +26,8 @@ import {
   MessageSquare,
   Minimize2,
   Network,
+  PanelLeftOpen,
+  PanelTopOpen,
   Printer,
   Search,
   SpellCheck2,
@@ -50,7 +52,7 @@ import {
 } from '../utils/backlinks';
 import { cleanExternalHTML, isMessyExternalHTML } from '../utils/clipboardCleaner';
 import { exportNoteToPDF } from '../utils/exportImport';
-import { eventMatchesCombo } from '../utils/shortcuts';
+import { eventMatchesCombo, formatKeyCombo } from '../utils/shortcuts';
 import {
   bilingualSpellchecker,
   type SpellLang,
@@ -61,7 +63,10 @@ import {
   type EditorFlowBox,
   type TitleBox,
 } from '../utils/imageTextWrap';
+import { markdownToTipTapHtml } from '../utils/markdownRichText';
+import { extractEditorAiContext } from '../utils/noteContextExtractor';
 import { BlockHandleOverlay } from '../editor/BlockHandleOverlay';
+import { BlockIdExtension } from '../editor/extensions/BlockIdExtension';
 import { CalloutExtension } from '../editor/extensions/CalloutExtension';
 import { CollapsibleHeading } from '../editor/extensions/CollapsibleHeading';
 import {
@@ -141,6 +146,15 @@ export const NoteEditorCanvas: React.FC<{
     distractionFree,
     setDistractionFree,
     editorActionSignal,
+    toggleRibbon,
+    jumpTargetSignal,
+    clearJumpTargetSignal,
+    highYieldCacheByNote,
+    openAiAssistant,
+    openFlashcardGenerator,
+    captureContextRequestSignal,
+    insertAiContentSignal,
+    clearInsertAiContentSignal,
   } = useAppStore();
 
   const t = useTranslations(settings.language);
@@ -245,6 +259,7 @@ export const NoteEditorCanvas: React.FC<{
           link: { openOnClick: false },
           underline: {},
         }),
+        BlockIdExtension,
         CollapsibleHeading,
         TextStyle,
         Color,
@@ -555,6 +570,40 @@ export const NoteEditorCanvas: React.FC<{
     }
   };
 
+  const buildCurrentAiContext = useCallback(
+    (overrideImg?: FloatingImage | null) => {
+      const selImg =
+        overrideImg !== undefined
+          ? overrideImg
+          : selectedImageId
+            ? note.floatingImages.find((im) => im.id === selectedImageId) || null
+            : null;
+      return extractEditorAiContext({
+        note,
+        editor,
+        folders,
+        allNotes: notes,
+        highYieldCacheByNote,
+        selectedImage: selImg,
+      });
+    },
+    [note, editor, folders, notes, highYieldCacheByNote, selectedImageId]
+  );
+
+  const triggerAiFlashcardFromEditor = useCallback(
+    (overrideImg?: FloatingImage | null) => {
+      const ctx = buildCurrentAiContext(overrideImg);
+      if (ctx.selectedImage) {
+        openFlashcardGenerator({ mode: 'image', context: ctx });
+      } else if (ctx.selectedText.trim()) {
+        openFlashcardGenerator({ mode: 'text', context: ctx });
+      } else {
+        openFlashcardGenerator({ mode: 'empty-guide', context: ctx });
+      }
+    },
+    [buildCurrentAiContext, openFlashcardGenerator]
+  );
+
   // Global capture-phase Keyboard Shortcut Listener for Text Colors & Highlights (scoped to focused pane)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -597,6 +646,21 @@ export const NoteEditorCanvas: React.FC<{
 
       if (isPlainInput || !editor) return;
 
+      for (const cmd of settings.commandShortcuts || []) {
+        if (cmd.id === 'openAiAssistant' && eventMatchesCombo(e, cmd.keyCombo)) {
+          e.preventDefault();
+          e.stopPropagation();
+          openAiAssistant({ context: buildCurrentAiContext() });
+          return;
+        }
+        if (cmd.id === 'generateFlashcard' && eventMatchesCombo(e, cmd.keyCombo)) {
+          e.preventDefault();
+          e.stopPropagation();
+          triggerAiFlashcardFromEditor();
+          return;
+        }
+      }
+
       for (const sc of settings.shortcuts) {
         if (eventMatchesCombo(e, sc.keyCombo)) {
           e.preventDefault();
@@ -613,7 +677,19 @@ export const NoteEditorCanvas: React.FC<{
 
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [editor, settings.shortcuts, focusedPane, pane, note.id, note.zoomLevel, updateNote]);
+  }, [
+    editor,
+    settings.shortcuts,
+    settings.commandShortcuts,
+    focusedPane,
+    pane,
+    note.id,
+    note.zoomLevel,
+    updateNote,
+    openAiAssistant,
+    buildCurrentAiContext,
+    triggerAiFlashcardFromEditor,
+  ]);
 
   // Listen to Command Palette Editor Action Signals (Insert Image, Table, Export PDF)
   useEffect(() => {
@@ -626,6 +702,103 @@ export const NoteEditorCanvas: React.FC<{
       exportNoteToPDF(note, editor, settings.pdfOptions, settings.language);
     }
   }, [editorActionSignal?.seq]);
+
+  // Listen to Live AI Context Capture requests from Sidebar / Command Palette / Global shortcut
+  useEffect(() => {
+    if (!captureContextRequestSignal || focusedPane !== pane) return;
+    if (captureContextRequestSignal.purpose === 'ai') {
+      openAiAssistant({ context: buildCurrentAiContext() });
+    } else if (captureContextRequestSignal.purpose === 'flashcard') {
+      triggerAiFlashcardFromEditor();
+    }
+  }, [captureContextRequestSignal?.seq]);
+
+  // Listen to AI Assistant "Insert into note" signals
+  useEffect(() => {
+    if (!insertAiContentSignal || !editor || editor.isDestroyed) return;
+    if (focusedPane !== pane) return;
+    if (insertAiContentSignal.targetNoteId && insertAiContentSignal.targetNoteId !== note.id) {
+      return;
+    }
+
+    const html = markdownToTipTapHtml(
+      insertAiContentSignal.markdown,
+      insertAiContentSignal.sectionTitle
+    );
+    if (html) {
+      if (
+        insertAiContentSignal.mode === 'cursor' ||
+        insertAiContentSignal.mode === 'replace-selection'
+      ) {
+        editor.chain().focus().insertContent(html).run();
+      } else {
+        editor.chain().focus('end').insertContent(html).run();
+      }
+    }
+    clearInsertAiContentSignal();
+  }, [insertAiContentSignal?.seq]);
+
+  // Jump-to-Source from High-Yield Notes: expand collapsed sections, scroll & flash source block
+  useEffect(() => {
+    if (!jumpTargetSignal || jumpTargetSignal.noteId !== note.id || !editor || editor.isDestroyed) {
+      return;
+    }
+
+    editor.commands.expandAllHeadings();
+
+    const timer = window.setTimeout(() => {
+      if (!editor || editor.isDestroyed) return;
+      const needle = (jumpTargetSignal.snippet || '').trim().toLowerCase().slice(0, 64);
+      let foundPos: number | null = null;
+      let fallbackPos: number | null = null;
+
+      editor.state.doc.descendants((node, pos) => {
+        if (foundPos !== null) return false;
+        const attrs = node.attrs as Record<string, unknown> | undefined;
+        if (jumpTargetSignal.blockId && attrs?.blockId === jumpTargetSignal.blockId) {
+          foundPos = pos;
+          return false;
+        }
+        if (fallbackPos === null && needle && node.isTextblock) {
+          const blockText = node.textContent.toLowerCase();
+          if (blockText.includes(needle)) {
+            fallbackPos = pos;
+          }
+        }
+        return true;
+      });
+
+      const targetPos = foundPos ?? fallbackPos;
+      if (targetPos !== null) {
+        const resolvedNode = editor.state.doc.nodeAt(targetPos);
+        let focusPos = Math.min(editor.state.doc.content.size, targetPos + 1);
+        if (resolvedNode && needle) {
+          const idx = resolvedNode.textContent.toLowerCase().indexOf(needle.slice(0, 28));
+          if (idx >= 0) {
+            focusPos = Math.min(editor.state.doc.content.size, targetPos + 1 + idx);
+          }
+        }
+        try {
+          editor.chain().focus().setTextSelection(focusPos).run();
+        } catch {
+          // ignore selection edge
+        }
+
+        const dom = editor.view.nodeDOM(targetPos) as HTMLElement | null;
+        if (dom) {
+          dom.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          dom.classList.remove('rn-jump-flash');
+          void dom.offsetWidth;
+          dom.classList.add('rn-jump-flash');
+          window.setTimeout(() => dom.classList.remove('rn-jump-flash'), 1900);
+        }
+      }
+
+      clearJumpTargetSignal();
+    }, 60);
+
+    return () => window.clearTimeout(timer);
+  }, [jumpTargetSignal?.seq, note.id, editor, clearJumpTargetSignal]);
 
   // Format Painter: Capture or Apply formatting
   const handleToggleFormatPainter = () => {
@@ -1132,49 +1305,81 @@ export const NoteEditorCanvas: React.FC<{
       onMouseDownCapture={() => setFocusedPane(pane)}
       className="flex-1 flex flex-col min-w-0 h-full overflow-hidden relative"
     >
-      <TopToolbar
-        editor={editor}
-        note={note}
-        activeTextColor={activeTextColor}
-        activeHighlightColor={activeHighlightColor}
-        onApplyTextColor={applyTextColor}
-        onApplyHighlightColor={applyHighlightColor}
-        onInsertImageClick={() => fileInputRef.current?.click()}
-        onInsertTextBoxClick={() => spawnFreeTextBox()}
-        reviewMode={reviewMode}
-        onToggleReviewMode={() => setReviewMode((v) => !v)}
-        onOpenEquationModal={() => setEquationOpen(true)}
-        onOpenConvertTableModal={() => setConvertTableOpen(true)}
-        onOpenTemplatesModal={() => setTemplatesOpen(true)}
-        onOpenVersionHistory={() => setHistoryOpen(true)}
-        onCreateFlashcardFromSelection={handleCreateFlashcardFromSelection}
-        onToggleDocSearch={() => setDocSearchOpen((v) => !v)}
-        spellErrorCount={spellErrorCount}
-        onToggleFormatPainter={handleToggleFormatPainter}
-        formatPainterActive={Boolean(formatPainterStyle)}
-        onToggleLectureMode={() => {
-          if (isLectureActive) {
-            setLectureModeNoteId(null);
-            if (note.lectureMeta?.isLecture) {
-              updateNote(note.id, { lectureMeta: { ...note.lectureMeta, isLecture: false } });
+      {!settings.ribbonHidden && (
+        <TopToolbar
+          editor={editor}
+          note={note}
+          activeTextColor={activeTextColor}
+          activeHighlightColor={activeHighlightColor}
+          onApplyTextColor={applyTextColor}
+          onApplyHighlightColor={applyHighlightColor}
+          onInsertImageClick={() => fileInputRef.current?.click()}
+          onInsertTextBoxClick={() => spawnFreeTextBox()}
+          reviewMode={reviewMode}
+          onToggleReviewMode={() => setReviewMode((v) => !v)}
+          onOpenEquationModal={() => setEquationOpen(true)}
+          onOpenConvertTableModal={() => setConvertTableOpen(true)}
+          onOpenTemplatesModal={() => setTemplatesOpen(true)}
+          onOpenVersionHistory={() => setHistoryOpen(true)}
+          onCreateFlashcardFromSelection={handleCreateFlashcardFromSelection}
+          onToggleDocSearch={() => setDocSearchOpen((v) => !v)}
+          spellErrorCount={spellErrorCount}
+          onToggleFormatPainter={handleToggleFormatPainter}
+          formatPainterActive={Boolean(formatPainterStyle)}
+          onToggleLectureMode={() => {
+            if (isLectureActive) {
+              setLectureModeNoteId(null);
+              if (note.lectureMeta?.isLecture) {
+                updateNote(note.id, { lectureMeta: { ...note.lectureMeta, isLecture: false } });
+              }
+            } else {
+              setLectureModeNoteId(note.id);
+              updateNote(note.id, {
+                lectureMeta: note.lectureMeta
+                  ? { ...note.lectureMeta, isLecture: true }
+                  : {
+                      isLecture: true,
+                      subject: currentFolder?.name || 'Medical Lecture',
+                      lectureDate: new Date().toISOString().slice(0, 10),
+                      questions: [],
+                    },
+              });
             }
-          } else {
-            setLectureModeNoteId(note.id);
-            updateNote(note.id, {
-              lectureMeta: note.lectureMeta
-                ? { ...note.lectureMeta, isLecture: true }
-                : {
-                    isLecture: true,
-                    subject: currentFolder?.name || 'Medical Lecture',
-                    lectureDate: new Date().toISOString().slice(0, 10),
-                    questions: [],
-                  },
-            });
-          }
-        }}
-        lectureModeActive={isLectureActive}
-        onPastePlainText={() => void handlePastePlainText()}
-      />
+          }}
+          lectureModeActive={isLectureActive}
+          onPastePlainText={() => void handlePastePlainText()}
+        />
+      )}
+
+      {/* Discreet edge controls when Ribbon is hidden */}
+      {settings.ribbonHidden && !reviewMode && (
+        <>
+          {settings.sidebarCollapsed && !distractionFree && pane === 'primary' && (
+            <button
+              type="button"
+              onClick={() => updateSettings({ sidebarCollapsed: false })}
+              className="no-print absolute left-3 top-2.5 z-30 p-1.5 rounded-lg border border-neutral-200/80 dark:border-neutral-700/80 bg-white/85 dark:bg-[#1E2128]/85 backdrop-blur-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 shadow-xs transition-colors"
+              title="Expand sidebar"
+            >
+              <PanelLeftOpen className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {pane === 'primary' && (
+            <button
+              type="button"
+              onClick={toggleRibbon}
+              className="no-print absolute right-4 top-2.5 z-30 px-2.5 py-1 rounded-lg border border-neutral-200/80 dark:border-neutral-700/80 bg-white/85 dark:bg-[#1E2128]/85 backdrop-blur-xs text-[11px] font-medium text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 shadow-xs flex items-center gap-1.5 transition-colors"
+              title={`${t.showRibbon} (${(() => {
+                const cmd = settings.commandShortcuts?.find((c) => c.id === 'toggleRibbon');
+                return cmd ? formatKeyCombo(cmd.keyCombo) : 'Ctrl+Alt+R';
+              })()})`}
+            >
+              <PanelTopOpen className="w-3.5 h-3.5" />
+              <span>{t.showRibbon}</span>
+            </button>
+          )}
+        </>
+      )}
 
       {isLectureActive && (
         <LectureModeBar
@@ -1594,6 +1799,7 @@ export const NoteEditorCanvas: React.FC<{
                   });
                 }}
                 onOpenAnnotator={(img) => setAnnotatingImage(img)}
+                onGenerateFlashcard={(img) => triggerAiFlashcardFromEditor(img)}
               />
 
               {/* OneNote-style Free-Positioning Text Box Layer */}
@@ -1877,6 +2083,8 @@ export const NoteEditorCanvas: React.FC<{
             setRightTab('comments');
             setBacklinksPanelOpen(true);
           }}
+          onAskAi={() => openAiAssistant({ context: buildCurrentAiContext() })}
+          onGenerateFlashcard={() => triggerAiFlashcardFromEditor()}
         />
       )}
 
