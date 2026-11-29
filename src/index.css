@@ -1,0 +1,496 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --rn-accent: #2563EB;
+  --rn-accent-soft: rgba(37, 99, 235, 0.12);
+  --rn-bg-workspace: #F6F7F9;
+  --rn-bg-paper: #FFFFFF;
+  --rn-bg-sidebar: #F1F3F6;
+  --rn-border: #E3E6EC;
+  --rn-text-primary: #17191E;
+  --rn-text-secondary: #5B6170;
+  --rn-font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --rn-font-body: 'Public Sans', system-ui, -apple-system, sans-serif;
+  --rn-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.dark {
+  --rn-bg-workspace: #14161A;
+  --rn-bg-paper: #1B1E24;
+  --rn-bg-sidebar: #17191E;
+  --rn-border: #2A2E38;
+  --rn-text-primary: #ECEEF2;
+  --rn-text-secondary: #98A0B0;
+}
+
+html, body, #root {
+  height: 100%;
+  font-family: var(--rn-font-ui);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 128, 145, 0.28);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 128, 145, 0.45);
+}
+
+/* =========================================================
+   RemoNOTE ProseMirror / TipTap Editor Core Typography &
+   Independent Spacing System
+   ========================================================= */
+
+.rn-editor-flow-root {
+  display: flow-root;
+  position: relative;
+}
+
+.remonote-editor {
+  font-family: var(--rn-editor-font, 'Public Sans', system-ui, sans-serif);
+  font-size: var(--rn-font-size, 15px);
+  line-height: var(--rn-line-height, 1.5);
+  color: var(--rn-text-primary);
+  outline: none;
+  word-wrap: break-word;
+}
+
+.dark .remonote-editor {
+  letter-spacing: 0.006em;
+}
+
+.remonote-editor span[style*="font-size"] {
+  line-height: var(--rn-line-height, 1.5);
+}
+
+/* Independent paragraph spacing */
+.remonote-editor p {
+  margin-top: var(--rn-p-before, 0px);
+  margin-bottom: var(--rn-p-after, 8px);
+  line-height: var(--rn-line-height, 1.5);
+  text-indent: var(--rn-p-indent, 0px);
+}
+
+/* Independent heading spacing */
+.remonote-editor h1,
+.remonote-editor h2,
+.remonote-editor h3,
+.remonote-editor h4,
+.remonote-editor h5,
+.remonote-editor h6 {
+  font-family: var(--rn-font-ui);
+  font-weight: 700;
+  line-height: 1.25;
+  margin-top: calc(var(--rn-h-gap, 14px) + 6px);
+  margin-bottom: calc(var(--rn-h-gap, 14px) * 0.45);
+  position: relative;
+  text-wrap: balance;
+}
+
+.remonote-editor h1 { font-size: 1.85em; letter-spacing: -0.02em; }
+.remonote-editor h2 { font-size: 1.45em; letter-spacing: -0.015em; }
+.remonote-editor h3 { font-size: 1.2em; letter-spacing: -0.01em; }
+.remonote-editor h4 { font-size: 1.05em; }
+.remonote-editor h5 { font-size: 0.96em; opacity: 0.92; }
+.remonote-editor h6 { font-size: 0.88em; opacity: 0.85; }
+
+/* Collapsible heading button & hidden blocks */
+.remonote-editor .rn-heading-wrapper {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.remonote-editor .rn-heading-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: -26px;
+  border-radius: 5px;
+  color: var(--rn-text-secondary);
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, color 140ms ease, transform 160ms ease;
+  opacity: 0.65;
+}
+
+.remonote-editor h1:hover .rn-heading-toggle-btn,
+.remonote-editor h2:hover .rn-heading-toggle-btn,
+.remonote-editor h3:hover .rn-heading-toggle-btn,
+.remonote-editor h4:hover .rn-heading-toggle-btn,
+.remonote-editor h5:hover .rn-heading-toggle-btn,
+.remonote-editor h6:hover .rn-heading-toggle-btn,
+.remonote-editor .rn-heading-toggle-btn[data-collapsed="true"] {
+  opacity: 1;
+}
+
+.remonote-editor .rn-heading-toggle-btn:hover {
+  background-color: rgba(120, 128, 145, 0.16);
+  color: var(--rn-text-primary);
+}
+
+.rn-collapsed-node {
+  display: none !important;
+}
+
+/* Lists & Independent list spacing */
+.remonote-editor ul,
+.remonote-editor ol {
+  padding-left: 1.45em;
+  margin-top: var(--rn-list-gap, 3px);
+  margin-bottom: var(--rn-list-gap, 3px);
+}
+
+.remonote-editor ul { list-style-type: disc; }
+.remonote-editor ul ul { list-style-type: circle; }
+.remonote-editor ul ul ul { list-style-type: square; }
+.remonote-editor ol { list-style-type: decimal; }
+.remonote-editor ol ol { list-style-type: lower-alpha; }
+.remonote-editor ol ol ol { list-style-type: lower-roman; }
+
+.remonote-editor ul:not([data-type="taskList"]) > li,
+.remonote-editor ol > li {
+  contain: layout;
+}
+
+.remonote-editor li {
+  margin-top: var(--rn-list-gap, 3px);
+  margin-bottom: var(--rn-list-gap, 3px);
+  line-height: var(--rn-line-height, 1.5);
+}
+
+.remonote-editor li > p {
+  margin-top: 0;
+  margin-bottom: 0;
+  text-indent: 0;
+  line-height: var(--rn-line-height, 1.5);
+}
+
+/* Interactive Checklists */
+.remonote-editor ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0.25em;
+}
+
+.remonote-editor ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.remonote-editor ul[data-type="taskList"] li > label {
+  flex: 0 0 auto;
+  margin-top: 0.22em;
+  user-select: none;
+  cursor: pointer;
+}
+
+.remonote-editor ul[data-type="taskList"] li > label input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--rn-accent);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.remonote-editor ul[data-type="taskList"] li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.remonote-editor ul[data-type="taskList"] li[data-checked="true"] > div {
+  text-decoration: line-through;
+  opacity: 0.58;
+}
+
+/* Blockquotes & Code */
+.remonote-editor blockquote {
+  display: flow-root;
+  border: 1px solid var(--rn-border);
+  background: rgba(120, 128, 145, 0.05);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: var(--rn-p-after) 0;
+  font-style: italic;
+}
+
+.remonote-editor pre {
+  display: flow-root;
+  font-family: var(--rn-font-mono);
+  font-size: 0.88em;
+  background: #1E2128;
+  color: #E6E9EF;
+  padding: 12px 16px;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: var(--rn-p-after) 0;
+}
+
+.remonote-editor [data-type="callout"],
+.remonote-editor [data-math-block] {
+  display: flow-root;
+}
+
+.remonote-editor code {
+  font-family: var(--rn-font-mono);
+  font-size: 0.88em;
+  background: rgba(120, 128, 145, 0.14);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.remonote-editor pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.remonote-editor hr {
+  border: none;
+  border-top: 1px solid var(--rn-border);
+  margin: 18px 0;
+}
+
+.remonote-editor a {
+  color: var(--rn-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Tables */
+.remonote-editor .tableWrapper {
+  display: flow-root;
+  overflow-x: auto;
+  margin: 12px 0;
+  max-width: 100%;
+  break-inside: avoid;
+}
+
+.remonote-editor table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  margin: 0;
+  overflow: visible;
+  font-variant-numeric: tabular-nums;
+}
+
+.remonote-editor td,
+.remonote-editor th {
+  min-width: 28px;
+  border: 1px solid var(--rn-border);
+  padding: 6px 10px;
+  vertical-align: top;
+  box-sizing: border-box;
+  position: relative;
+}
+
+.remonote-editor th {
+  font-weight: 600;
+  text-align: left;
+  background-color: rgba(120, 128, 145, 0.08);
+}
+
+.remonote-editor td > p:last-child,
+.remonote-editor th > p:last-child {
+  margin-bottom: 0;
+}
+
+.remonote-editor .selectedCell::after {
+  z-index: 2;
+  position: absolute;
+  content: "";
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(37, 99, 235, 0.14);
+  outline: 1px solid rgba(37, 99, 235, 0.45);
+  pointer-events: none;
+}
+
+.remonote-editor .column-resize-handle {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  bottom: -2px;
+  width: 4px;
+  background-color: var(--rn-accent);
+  pointer-events: none;
+  z-index: 20;
+}
+
+/* Multi-column Page Layout & Manual Column Breaks */
+.remonote-editor.rn-multi-col {
+  column-count: var(--rn-col-count, 1);
+  column-gap: var(--rn-col-gap, 28px);
+  column-rule: 1px solid rgba(148, 163, 184, 0.25);
+  column-fill: auto;
+}
+
+.remonote-editor.rn-multi-col > .tableWrapper,
+.remonote-editor.rn-multi-col > pre,
+.remonote-editor.rn-multi-col > blockquote,
+.remonote-editor.rn-multi-col > [data-callout],
+.remonote-editor.rn-multi-col > [data-math-block] {
+  break-inside: avoid;
+}
+
+.remonote-editor .rn-column-break {
+  break-before: column;
+  -webkit-column-break-before: always;
+  page-break-before: always;
+  display: block;
+  height: 14px;
+  margin: 4px 0;
+  position: relative;
+  user-select: none;
+}
+
+.remonote-editor .rn-column-break::before {
+  content: "Column Break";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  border-top: 1px dashed rgba(37, 99, 235, 0.35);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(37, 99, 235, 0.65);
+  text-align: center;
+  line-height: 0;
+  padding-top: 2px;
+}
+
+.rn-review-mode .remonote-editor .rn-column-break {
+  height: 0;
+  margin: 0;
+}
+.rn-review-mode .remonote-editor .rn-column-break::before {
+  display: none;
+}
+
+/* Section-level Multi-Column Grid Block */
+.remonote-editor .rn-column-section {
+  position: relative;
+  margin: 12px 0;
+  border-radius: 8px;
+}
+
+.remonote-editor .rn-column-section-content {
+  display: grid;
+  align-items: start;
+}
+
+.remonote-editor .rn-column-pane {
+  min-width: 0;
+  overflow-wrap: break-word;
+  border: 1px dashed rgba(148, 163, 184, 0.28);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.rn-review-mode .remonote-editor .rn-column-pane {
+  border-color: transparent;
+  padding: 0;
+}
+
+/* Placeholder */
+.remonote-editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--rn-text-secondary);
+  opacity: 0.55;
+  pointer-events: none;
+  height: 0;
+}
+
+/* Highlight mark legibility across themes */
+.remonote-editor mark {
+  border-radius: 3px;
+  padding: 0 2px;
+  color: #111827;
+}
+
+/* Search highlight inside editor */
+.rn-search-match {
+  background: rgba(250, 204, 21, 0.42);
+  border-radius: 2px;
+}
+
+/* Bilingual Spellcheck Error Underline (EN / ES) */
+.rn-spell-error {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: #ef4444;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.rn-spell-error:hover {
+  background-color: rgba(239, 68, 68, 0.08);
+  border-radius: 2px;
+}
+
+/* Internal [[WikiLink]] styling */
+.rn-wikilink {
+  color: var(--rn-accent);
+  background: var(--rn-accent-soft);
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+
+.rn-wikilink:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Print / PDF Export */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .rn-spell-error {
+    text-decoration: none !important;
+    background: transparent !important;
+  }
+  .remonote-editor .rn-column-break::before {
+    display: none !important;
+  }
+  .remonote-editor .rn-column-pane {
+    border: none !important;
+    padding: 0 !important;
+  }
+  body {
+    background: #FFFFFF !important;
+    color: #111827 !important;
+  }
+  .remonote-paper-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    zoom: 1 !important;
+  }
+}
