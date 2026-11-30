@@ -249,6 +249,11 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   return (
     <header
       ref={headerRef}
+      onMouseDown={(e) => {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag && ['INPUT', 'SELECT', 'TEXTAREA', 'OPTION'].includes(tag)) return;
+        e.preventDefault();
+      }}
       className="no-print sticky top-0 z-30 border-b border-neutral-200 dark:border-neutral-800 bg-white/95 dark:bg-[#17191E]/95 backdrop-blur-xs"
     >
       {/* Row 1: Compact Main Controls */}
@@ -474,25 +479,55 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           </>
         )}
 
-        {/* Active Color & Highlight Shortcuts Popover */}
+        {/* Active Color & Highlight Quick Buttons + Shortcuts Popover */}
         {vis.colorStatus && (
-          <div className="relative">
+          <div className="relative flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                const defaultColor =
+                  settings.shortcuts.find((s) => s.type === 'text' && s.color !== 'inherit')?.color ||
+                  '#DC2626';
+                onApplyTextColor(activeTextColor ? null : defaultColor);
+              }}
+              className={btnCls(Boolean(activeTextColor))}
+              title="Toggle text color (ALT+W..Y)"
+            >
+              <span className="flex flex-col items-center leading-none">
+                <span className="text-[12px] font-bold leading-none">A</span>
+                <span
+                  className="w-3.5 h-[3px] rounded-full mt-0.5"
+                  style={{ backgroundColor: activeTextColor || '#DC2626' }}
+                />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const defaultHl =
+                  settings.shortcuts.find((s) => s.type === 'highlight')?.color || '#FEF08A';
+                onApplyHighlightColor(activeHighlightColor ? null : defaultHl);
+              }}
+              className={btnCls(Boolean(activeHighlightColor))}
+              title="Toggle highlight (ALT+1..6)"
+            >
+              <span className="flex flex-col items-center leading-none">
+                <Highlighter className="w-3.5 h-3.5" />
+                <span
+                  className="w-3.5 h-[3px] rounded-full mt-0.5"
+                  style={{ backgroundColor: activeHighlightColor || '#FEF08A' }}
+                />
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => setOpenPopover(openPopover === 'colors' ? null : 'colors')}
-              className="px-2 py-1 rounded-md border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1.5 text-xs"
+              className="px-1.5 py-1 rounded-md border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1 text-xs"
               title="Text & Highlight Colors (ALT+Q..Y, ALT+1..6)"
             >
               <Palette className="w-3.5 h-3.5" />
-              <span
-                className="w-3 h-3 rounded-full border border-neutral-300 dark:border-neutral-600"
-                style={{ backgroundColor: activeTextColor || 'currentColor' }}
-              />
-              <Highlighter className="w-3 h-3 text-neutral-400" />
-              <span
-                className="w-3 h-3 rounded-xs border border-neutral-300 dark:border-neutral-600"
-                style={{ backgroundColor: activeHighlightColor || 'transparent' }}
-              />
               <ChevronDown className="w-3 h-3 opacity-60" />
             </button>
 

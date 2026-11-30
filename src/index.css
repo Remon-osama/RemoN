@@ -431,6 +431,10 @@ html, body, #root {
   -webkit-box-decoration-break: clone;
 }
 
+.remonote-editor span[style*="color"] mark {
+  color: inherit;
+}
+
 /* Search highlight inside editor */
 .rn-search-match {
   background: rgba(250, 204, 21, 0.42);

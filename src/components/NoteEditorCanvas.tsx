@@ -98,6 +98,27 @@ import {
 import { PageZoomControls } from './PageZoomControls';
 import { TopToolbar } from './TopToolbar';
 
+const CustomHighlight = Highlight.extend({
+  addAttributes() {
+    if (!this.options.multicolor) return {};
+    return {
+      color: {
+        default: null,
+        parseHTML: (element: HTMLElement) =>
+          element.getAttribute('data-color') || element.style.backgroundColor || null,
+        renderHTML: (attributes: Record<string, any>) => {
+          if (!attributes.color || typeof attributes.color !== 'string') return {};
+          if (/[;{}]/.test(attributes.color)) return {};
+          return {
+            'data-color': attributes.color,
+            style: `background-color: ${attributes.color}`,
+          };
+        },
+      },
+    };
+  },
+});
+
 interface TocItem {
   id: string;
   level: number;
@@ -266,7 +287,7 @@ export const NoteEditorCanvas: React.FC<{
         FontFamily,
         FontSize,
         BlockFontScaleExtension,
-        Highlight.configure({ multicolor: true }),
+        CustomHighlight.configure({ multicolor: true }),
         TextAlign.configure({ types: ['heading', 'paragraph'] }),
         Subscript,
         Superscript,
@@ -375,10 +396,19 @@ export const NoteEditorCanvas: React.FC<{
       onSelectionUpdate: ({ editor: ed }) => {
         const attrs = ed.getAttributes('textStyle');
         const hlAttrs = ed.getAttributes('highlight');
-        if (!ed.state.selection.empty) {
-          setActiveTextColor(attrs.color || null);
-          setActiveHighlightColor(hlAttrs.color || null);
-        }
+        setActiveTextColor((attrs.color as string) || null);
+        setActiveHighlightColor(
+          ed.isActive('highlight') ? ((hlAttrs.color as string) || '#FEF08A') : null
+        );
+      },
+      onTransaction: ({ editor: ed, transaction: tr }) => {
+        if (!tr.docChanged && !tr.selectionSet && !tr.storedMarksSet) return;
+        const attrs = ed.getAttributes('textStyle');
+        const hlAttrs = ed.getAttributes('highlight');
+        setActiveTextColor((attrs.color as string) || null);
+        setActiveHighlightColor(
+          ed.isActive('highlight') ? ((hlAttrs.color as string) || '#FEF08A') : null
+        );
       },
       onFocus: () => {
         setSelectedImageId(null);
@@ -549,10 +579,16 @@ export const NoteEditorCanvas: React.FC<{
 
   const applyTextColor = (color: string | null) => {
     if (!editor) return;
-    setActiveTextColor(color);
     if (color === null) {
+      setActiveTextColor(null);
+      editor.chain().focus().unsetColor().run();
+      return;
+    }
+    if (editor.state.selection.empty && editor.isActive('textStyle', { color })) {
+      setActiveTextColor(null);
       editor.chain().focus().unsetColor().run();
     } else {
+      setActiveTextColor(color);
       editor.chain().focus().setColor(color).run();
     }
   };
@@ -564,7 +600,7 @@ export const NoteEditorCanvas: React.FC<{
       editor.chain().focus().unsetHighlight().run();
       return;
     }
-    if (editor.state.selection.empty && activeHighlightRef.current === color) {
+    if (editor.isActive('highlight', { color })) {
       setActiveHighlightColor(null);
       editor.chain().focus().unsetHighlight().run();
     } else {

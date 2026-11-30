@@ -14,8 +14,10 @@ export function formatKeyCombo(combo: KeyCombo): string {
 }
 
 export function eventMatchesCombo(e: KeyboardEvent, combo: KeyCombo): boolean {
+  const isAltGraph = typeof e.getModifierState === 'function' && e.getModifierState('AltGraph');
+  const effectiveCtrl = isAltGraph ? false : e.ctrlKey;
   if (e.altKey !== combo.alt) return false;
-  if (e.ctrlKey !== combo.ctrl) return false;
+  if (effectiveCtrl !== combo.ctrl) return false;
   if (e.shiftKey !== combo.shift) return false;
   if (e.metaKey !== combo.meta) return false;
 

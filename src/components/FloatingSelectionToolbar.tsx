@@ -276,43 +276,59 @@ export function FloatingSelectionToolbar({
       {/* Sub-popovers */}
       {openMenu === 'color' && (
         <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1E2128] border border-neutral-200 dark:border-neutral-700 shadow-lg">
-          {QUICK_TEXT_COLORS.map((c) => (
-            <button
-              key={c.label}
-              type="button"
-              onClick={() => {
-                if (c.color === 'inherit') editor.chain().focus().unsetColor().run();
-                else editor.chain().focus().setColor(c.color).run();
-                setOpenMenu(null);
-              }}
-              title={c.label}
-              className="w-5 h-5 rounded-full border border-neutral-300 dark:border-neutral-600 flex items-center justify-center text-[10px] font-bold"
-              style={{ color: c.color === 'inherit' ? undefined : c.color }}
-            >
-              A
-            </button>
-          ))}
+          {QUICK_TEXT_COLORS.map((c) => {
+            const currentColor = editor.getAttributes('textStyle').color as string | undefined;
+            const isSelected =
+              c.color === 'inherit' ? !currentColor : currentColor === c.color;
+            return (
+              <button
+                key={c.label}
+                type="button"
+                onClick={() => {
+                  if (c.color === 'inherit') editor.chain().focus().unsetColor().run();
+                  else editor.chain().focus().setColor(c.color).run();
+                  setOpenMenu(null);
+                }}
+                title={c.label}
+                className={`w-5 h-5 rounded-full border border-neutral-300 dark:border-neutral-600 flex items-center justify-center text-[10px] font-bold ${
+                  isSelected ? 'ring-2 ring-blue-500 ring-offset-1 dark:ring-offset-[#1E2128]' : ''
+                }`}
+                style={{ color: c.color === 'inherit' ? undefined : c.color }}
+              >
+                A
+              </button>
+            );
+          })}
         </div>
       )}
 
       {openMenu === 'highlight' && (
         <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1E2128] border border-neutral-200 dark:border-neutral-700 shadow-lg">
-          {QUICK_HIGHLIGHTS.map((c) => (
-            <button
-              key={c.label}
-              type="button"
-              onClick={() => {
-                if (c.color === 'none') editor.chain().focus().unsetHighlight().run();
-                else editor.chain().focus().setHighlight({ color: c.color }).run();
-                setOpenMenu(null);
-              }}
-              title={c.label}
-              className="w-5 h-5 rounded border border-neutral-300 dark:border-neutral-600"
-              style={{ background: c.color === 'none' ? 'transparent' : c.color }}
-            >
-              {c.color === 'none' ? '×' : ''}
-            </button>
-          ))}
+          {QUICK_HIGHLIGHTS.map((c) => {
+            const currentHl = editor.getAttributes('highlight').color as string | undefined;
+            const isSelected =
+              c.color === 'none'
+                ? !editor.isActive('highlight')
+                : editor.isActive('highlight') && currentHl === c.color;
+            return (
+              <button
+                key={c.label}
+                type="button"
+                onClick={() => {
+                  if (c.color === 'none') editor.chain().focus().unsetHighlight().run();
+                  else editor.chain().focus().setHighlight({ color: c.color }).run();
+                  setOpenMenu(null);
+                }}
+                title={c.label}
+                className={`w-5 h-5 rounded border border-neutral-300 dark:border-neutral-600 ${
+                  isSelected ? 'ring-2 ring-blue-500 ring-offset-1 dark:ring-offset-[#1E2128]' : ''
+                }`}
+                style={{ background: c.color === 'none' ? 'transparent' : c.color }}
+              >
+                {c.color === 'none' ? '×' : ''}
+              </button>
+            );
+          })}
         </div>
       )}
 
