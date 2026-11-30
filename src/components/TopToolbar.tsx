@@ -307,7 +307,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                 if (v === 'p') editor.chain().focus().setParagraph().run();
                 else editor.chain().focus().toggleHeading({ level: Number(v.slice(1)) as 1 | 2 | 3 | 4 | 5 | 6 }).run();
               }}
-              className="px-2 py-1 rounded-md text-xs font-medium border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 outline-none"
+              className="w-[106px] px-2 py-1 rounded-md text-xs font-medium border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 outline-none truncate"
               title="Block type"
             >
               <option value="p">{t.paragraph}</option>
@@ -841,7 +841,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
         {/* Right Side Utilities */}
         <div className="ml-auto flex items-center gap-1">
-          <span className="text-[11px] text-neutral-400 dark:text-neutral-500 px-1.5 tabular-nums whitespace-nowrap">
+          <span className="min-w-[56px] text-right text-[11px] text-neutral-400 dark:text-neutral-500 px-1.5 tabular-nums whitespace-nowrap">
             {saveStatus === 'saving' ? t.saving : saveStatus === 'error' ? t.saveError : t.saved}
           </span>
 

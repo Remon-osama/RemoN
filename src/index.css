@@ -422,11 +422,13 @@ html, body, #root {
   height: 0;
 }
 
-/* Highlight mark legibility across themes */
+/* Highlight mark legibility across themes (zero padding prevents line-reflow jitter) */
 .remonote-editor mark {
-  border-radius: 3px;
-  padding: 0 2px;
+  border-radius: 2px;
+  padding: 0;
   color: #111827;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 /* Search highlight inside editor */

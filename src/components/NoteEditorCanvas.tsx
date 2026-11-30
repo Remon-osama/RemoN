@@ -326,10 +326,11 @@ export const NoteEditorCanvas: React.FC<{
         },
       },
       onUpdate: ({ editor: ed }) => {
-        const json = ed.getJSON();
+        const json = ed.getJSON() as Record<string, unknown>;
         const text = ed.getText({ blockSeparator: ' ' });
+        lastEmittedJsonRef.current = json;
         updateNote(note.id, {
-          contentJSON: json as Record<string, unknown>,
+          contentJSON: json,
           initialHTML: undefined,
           contentText: text,
         });
@@ -388,9 +389,11 @@ export const NoteEditorCanvas: React.FC<{
   );
 
   // Sync external restore/version updates into editor if note.updatedAt jumps from version restore
+  const lastEmittedJsonRef = useRef<Record<string, unknown> | null>(null);
   const lastContentRef = useRef<string>(JSON.stringify(note.contentJSON));
   useEffect(() => {
     if (!editor) return;
+    if (note.contentJSON === lastEmittedJsonRef.current) return;
     const incoming = JSON.stringify(note.contentJSON);
     const current = JSON.stringify(editor.getJSON());
     if (incoming !== current && incoming !== lastContentRef.current) {
@@ -1501,78 +1504,6 @@ export const NoteEditorCanvas: React.FC<{
         className="hidden"
       />
 
-      {/* Active Typing Color / Highlight Subtle Status Bar + In-Doc Search */}
-      {(activeTextColor || activeHighlightColor || docSearchOpen) && (
-        <div className="no-print px-4 py-1.5 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#191C22] flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-3">
-            {activeTextColor && (
-              <span className="flex items-center gap-1.5 text-neutral-600 dark:text-neutral-300">
-                <span>Typing Color:</span>
-                <span
-                  className="w-3 h-3 rounded-full border border-neutral-300"
-                  style={{ backgroundColor: activeTextColor }}
-                />
-                <button
-                  type="button"
-                  onClick={() => applyTextColor(null)}
-                  className="text-[11px] text-neutral-400 hover:text-neutral-700"
-                >
-                  Reset
-                </button>
-              </span>
-            )}
-            {activeHighlightColor && (
-              <span className="flex items-center gap-1.5 text-neutral-600 dark:text-neutral-300">
-                <span>Highlight Mode:</span>
-                <span
-                  className="px-1.5 py-0.2 rounded text-[11px] text-neutral-900"
-                  style={{ backgroundColor: activeHighlightColor }}
-                >
-                  Active
-                </span>
-                <button
-                  type="button"
-                  onClick={() => applyHighlightColor(null)}
-                  className="text-[11px] text-neutral-400 hover:text-neutral-700"
-                >
-                  Off
-                </button>
-              </span>
-            )}
-          </div>
-
-          {docSearchOpen && (
-            <div className="flex items-center gap-2 ml-auto">
-              <Search className="w-3.5 h-3.5 text-neutral-400" />
-              <input
-                autoFocus
-                type="text"
-                value={docSearchQuery}
-                onChange={(e) => setDocSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') setDocSearchOpen(false);
-                }}
-                placeholder={t.findInDoc}
-                className="px-2 py-0.5 rounded border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs outline-none w-48"
-              />
-              <span className="text-[11px] text-neutral-400 tabular-nums">
-                {docSearchQuery ? `${docSearchMatches.length}` : ''}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setDocSearchOpen(false);
-                  setDocSearchQuery('');
-                }}
-                className="p-0.5 rounded hover:bg-neutral-200 dark:hover:bg-neutral-700"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Page Review Mode Bar */}
       {reviewMode && (
         <div className="no-print px-4 py-2 border-b border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/80 dark:bg-emerald-950/30 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -1651,6 +1582,82 @@ export const NoteEditorCanvas: React.FC<{
 
       {/* Main Split: Scrollable Document Canvas + Optional Clickable Table of Contents */}
       <div className="flex-1 flex min-h-0 overflow-hidden bg-[#F4F5F7] dark:bg-[#14161A] relative">
+        {/* Non-shifting Floating Status Bar for Typing Color / Highlight Mode / In-Doc Search */}
+        {(activeTextColor || activeHighlightColor || docSearchOpen) && (
+          <div className="no-print pointer-events-none absolute top-2.5 left-4 right-4 z-20 flex flex-wrap items-start justify-between gap-2 text-xs">
+            {(activeTextColor || activeHighlightColor) ? (
+              <div className="pointer-events-auto flex items-center gap-3 px-2.5 py-1 rounded-lg border border-neutral-200/90 dark:border-neutral-700/90 bg-white/95 dark:bg-[#1E2128]/95 backdrop-blur-xs shadow-sm">
+                {activeTextColor && (
+                  <span className="flex items-center gap-1.5 text-neutral-600 dark:text-neutral-300">
+                    <span>Typing Color:</span>
+                    <span
+                      className="w-3 h-3 rounded-full border border-neutral-300"
+                      style={{ backgroundColor: activeTextColor }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => applyTextColor(null)}
+                      className="text-[11px] text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+                    >
+                      Reset
+                    </button>
+                  </span>
+                )}
+                {activeHighlightColor && (
+                  <span className="flex items-center gap-1.5 text-neutral-600 dark:text-neutral-300">
+                    <span>Highlight Mode:</span>
+                    <span
+                      className="px-1.5 py-0.2 rounded text-[11px] text-neutral-900"
+                      style={{ backgroundColor: activeHighlightColor }}
+                    >
+                      Active
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => applyHighlightColor(null)}
+                      className="text-[11px] text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+                    >
+                      Off
+                    </button>
+                  </span>
+                )}
+              </div>
+            ) : (
+              <div />
+            )}
+
+            {docSearchOpen && (
+              <div className="pointer-events-auto flex items-center gap-2 ml-auto px-2.5 py-1 rounded-lg border border-neutral-200/90 dark:border-neutral-700/90 bg-white/95 dark:bg-[#1E2128]/95 backdrop-blur-xs shadow-sm">
+                <Search className="w-3.5 h-3.5 text-neutral-400" />
+                <input
+                  autoFocus
+                  type="text"
+                  value={docSearchQuery}
+                  onChange={(e) => setDocSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setDocSearchOpen(false);
+                  }}
+                  placeholder={t.findInDoc}
+                  className="px-2 py-0.5 rounded border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs outline-none w-48"
+                />
+                <span className="text-[11px] text-neutral-400 tabular-nums">
+                  {docSearchQuery ? `${docSearchMatches.length}` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDocSearchOpen(false);
+                    setDocSearchQuery('');
+                  }}
+                  className="p-0.5 rounded hover:bg-neutral-200 dark:hover:bg-neutral-700"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         <div
           ref={scrollRef}
           onPaste={handlePaste}
@@ -1667,6 +1674,7 @@ export const NoteEditorCanvas: React.FC<{
             setSelectedImageId(null);
             setSelectedTextBoxId(null);
           }}
+          style={{ scrollbarGutter: 'stable' }}
           className={`flex-1 overflow-auto px-4 sm:px-8 py-6 ${reviewMode ? 'rn-review-mode' : ''}`}
         >
           {pane === 'secondary' && (

@@ -29,6 +29,7 @@ export const AiFlashcardGeneratorModal: React.FC = () => {
     closeFlashcardGenerator,
     flashcards,
     aiPrefs,
+    settings,
     addFlashcard,
     setSettingsOpen,
   } = useAppStore();
@@ -87,6 +88,7 @@ export const AiFlashcardGeneratorModal: React.FC = () => {
           context: ctx,
           existingQuestions: avoid,
           extraInstruction: opts?.extra,
+          fallbackLanguage: settings.language,
         });
         // Preserve existing annotations & crop if came from a note FloatingImage
         if (!opts?.overrideImageSrc && ctx?.selectedImage) {
@@ -100,6 +102,7 @@ export const AiFlashcardGeneratorModal: React.FC = () => {
           context: ctx,
           existingQuestions: avoid,
           extraInstruction: opts?.extra,
+          fallbackLanguage: settings.language,
         });
         setDraft(generated);
         setTagsText(generated.tags.join(', '));

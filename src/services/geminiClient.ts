@@ -441,41 +441,107 @@ const FLASHCARD_RESPONSE_SCHEMA = {
   properties: {
     clinicalVignette: {
       type: Type.STRING,
-      description: 'Optional concise 1-2 sentence clinical vignette if clinically relevant, else empty string.',
+      description:
+        'Optional concise 1-2 sentence clinical vignette in the SAME language as the source text if clinically relevant, else empty string.',
     },
     front: {
       type: Type.STRING,
-      description: 'Focused, clear active-recall medical question at university medical school level.',
+      description:
+        'Focused, clear active-recall medical question at university medical school level, written in the EXACT SAME language as the source text.',
     },
     back: {
       type: Type.STRING,
-      description: 'Concise, direct high-yield core answer.',
+      description:
+        'Concise, direct high-yield core answer written in the EXACT SAME language as the source text.',
     },
     explanation: {
       type: Type.STRING,
-      description: 'Detailed explanation covering pathophysiology/mechanism, clinical relevance, criteria, or key differentials.',
+      description:
+        'Detailed explanation covering pathophysiology/mechanism, clinical relevance, criteria, or key differentials, written in the EXACT SAME language as the source text.',
     },
     noteBasis: {
       type: Type.STRING,
       enum: ['from-notes', 'mixed', 'additional-context'],
-      description: 'Whether answer relies directly on the provided notes, mixes notes + added medical context, or relies mostly on added context.',
+      description:
+        'Whether answer relies directly on the provided notes, mixes notes + added medical context, or relies mostly on added context.',
     },
     additionalContextNote: {
       type: Type.STRING,
-      description: 'Brief note specifying what extra medical details were added beyond the open note (or empty string if strictly from notes).',
+      description:
+        'Brief note (in the SAME language as the source text) specifying what extra medical details were added beyond the open note, or empty string if strictly from notes.',
     },
     suggestedTopic: {
       type: Type.STRING,
-      description: 'Concise topic name matching the note or subheading.',
+      description:
+        'Concise topic name matching the note or subheading, in the SAME language as the source text.',
     },
     suggestedTags: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
-      description: 'Up to 4 short clinical tags (e.g. Cardiology, ECG, Pharmacology).',
+      description:
+        'Up to 4 short clinical tags in the SAME language as the source text (e.g. Cardiología, ECG, Farmacología for Spanish notes).',
     },
   },
   required: ['front', 'back', 'explanation', 'noteBasis', 'suggestedTopic', 'suggestedTags'],
 };
+
+const APP_LANGUAGE_NAMES: Record<string, string> = {
+  es: 'Spanish',
+  en: 'English',
+  pt: 'Portuguese',
+  fr: 'French',
+};
+
+function detectSourceLanguageHint(sample: string, fallbackAppLang?: string): string | null {
+  const clean = sample.trim();
+  if (!clean) {
+    return fallbackAppLang ? APP_LANGUAGE_NAMES[fallbackAppLang] || null : null;
+  }
+
+  const lower = clean.toLowerCase();
+  const hasSpanishMarks = /[ñ¿¡áéíóúü]/i.test(clean);
+  const hasPortugueseMarks = /[ãõçâêô]/i.test(clean);
+  const hasFrenchMarks = /[àâçèéêëîïôùûüœ]/i.test(clean);
+
+  const esHits = (
+    lower.match(
+      /\b(el|la|los|las|de|del|que|con|por|para|una|uno|como|pero|entre|sobre|mediante|durante|paciente|tratamiento|diagnóstico|fisiopatología|mecanismo|síntomas|causas|células|sangre|corazón|presión|arterial|insuficiencia|renal|fármaco|dosis|efecto|adverso|cuál|cuáles|qué|cómo)\b/g
+    ) || []
+  ).length;
+  const ptHits = (
+    lower.match(
+      /\b(os|as|dos|das|uma|não|com|para|pelo|pela|entre|sobre|paciente|tratamento|diagnóstico|fisiopatologia|mecanismo|sintomas|causas|células|sangue|coração|pressão|insuficiência|fármaco|efeito)\b/g
+    ) || []
+  ).length;
+  const frHits = (
+    lower.match(
+      /\b(le|la|les|des|une|avec|pour|dans|par|entre|sur|chez|patient|traitement|diagnostic|physiopathologie|mécanisme|symptômes|causes|cellules|sang|cœur|pression|insuffisance|médicament)\b/g
+    ) || []
+  ).length;
+  const enHits = (
+    lower.match(
+      /\b(the|and|with|for|from|that|this|which|between|during|patient|treatment|diagnosis|pathophysiology|mechanism|symptoms|causes|cells|blood|heart|pressure|failure|drug|dose|adverse|what|how|why)\b/g
+    ) || []
+  ).length;
+
+  if ((hasSpanishMarks || esHits >= 2) && esHits >= enHits && esHits >= ptHits && !hasPortugueseMarks) {
+    return 'Spanish';
+  }
+  if ((hasPortugueseMarks || ptHits >= 2) && ptHits > esHits && ptHits >= enHits) {
+    return 'Portuguese';
+  }
+  if ((hasFrenchMarks || frHits >= 2) && frHits > esHits && frHits >= enHits) {
+    return 'French';
+  }
+  if (enHits >= 2 && enHits > esHits && enHits > ptHits && enHits > frHits) {
+    return 'English';
+  }
+  if (hasSpanishMarks) return 'Spanish';
+  if (hasPortugueseMarks) return 'Portuguese';
+  if (hasFrenchMarks) return 'French';
+
+  return fallbackAppLang ? APP_LANGUAGE_NAMES[fallbackAppLang] || null : null;
+}
 
 interface RawGeneratedFlashcard {
   clinicalVignette?: string;
@@ -538,12 +604,18 @@ export async function generateMedicalFlashcardFromText(params: {
   context: NoteAiContextPayload;
   existingQuestions?: string[];
   extraInstruction?: string;
+  fallbackLanguage?: string;
 }): Promise<FlashcardDraftPreview> {
-  const { context, existingQuestions = [], extraInstruction } = params;
+  const { context, existingQuestions = [], extraInstruction, fallbackLanguage } = params;
   const avoidList =
     existingQuestions.length > 0
       ? `\nEXISTING QUESTIONS IN THIS NOTE (DO NOT DUPLICATE OR PARAPHRASE THESE — generate a distinct concept or angle):\n- ${existingQuestions.slice(0, 15).join('\n- ')}`
       : '';
+
+  const detectedLang = detectSourceLanguageHint(
+    `${context.selectedText}\n${context.noteTitle}\n${context.sectionText || context.surroundingText}`,
+    fallbackLanguage
+  );
 
   const prompt = `You are a senior medical school professor creating a high-yield medical flashcard for active recall.
 
@@ -565,11 +637,17 @@ ${context.highYieldPoints.length > 0 ? `\nHIGH-YIELD POINTS IN NOTE:\n- ${contex
 ${avoidList}
 ${extraInstruction ? `\nUSER REFINEMENT INSTRUCTION: ${extraInstruction}` : ''}
 
-REQUIREMENTS:
+CRITICAL LANGUAGE RULE:
+- Detect the language of the PRIMARY SELECTED TEXT above${detectedLang ? ` (detected source language: ${detectedLang})` : ''}.
+- Write EVERY single output field (clinicalVignette, front, back, explanation, additionalContextNote, suggestedTopic, suggestedTags) in that EXACT SAME language.
+- If the source text is in Spanish, write the entire flashcard in natural medical Spanish. If it is in English, Portuguese, French, or any other language, match that exact language.
+- NEVER translate the card into English unless the user refinement instruction explicitly asks for translation.
+
+MEDICAL REQUIREMENTS:
 - University medical school rigor (USMLE/clinical level).
 - Create ONE focused question (plus an optional brief clinical vignette when it adds clinical reasoning value), a clear direct answer, and a thorough explanation covering mechanism/pathophysiology, criteria, or key differentials.
 - Keep the card focused on a single testable concept.
-- Set noteBasis accurately: 'from-notes' if strictly supported by the note, 'mixed' if note + brief standard clinical clarification, or 'additional-context' if mostly external knowledge. If you added info not present in the note, summarize what was added in additionalContextNote.`;
+- Set noteBasis accurately: 'from-notes' if strictly supported by the note, 'mixed' if note + brief standard clinical clarification, or 'additional-context' if mostly external knowledge. If you added info not present in the note, summarize what was added in additionalContextNote (in the same language as the source text).`;
 
   const res = await runStructuredFlashcardRequest({ parts: [{ text: prompt }] });
   return {
@@ -594,6 +672,7 @@ export async function generateMedicalFlashcardFromImage(params: {
   context: NoteAiContextPayload | null;
   existingQuestions?: string[];
   extraInstruction?: string;
+  fallbackLanguage?: string;
 }): Promise<FlashcardDraftPreview> {
   const inlinePart = await resolveImageSourceToInlinePart(params.imageSrc);
   if (!inlinePart) {
@@ -609,6 +688,11 @@ export async function generateMedicalFlashcardFromImage(params: {
     ? `Notebook: ${params.context.notebookName} | Subject: ${params.context.subjectName} | Note: ${params.context.noteTitle}\nSection: ${params.context.headingPath.join(' > ') || 'General'}\nRelated note excerpt:\n${(params.context.sectionText || params.context.fullNoteText).slice(0, 2400)}`
     : 'Standalone medical image study flashcard';
 
+  const detectedLang = detectSourceLanguageHint(
+    `${params.imageCaption || ''}\n${params.imageOcrText || ''}\n${params.context?.noteTitle || ''}\n${params.context?.sectionText || params.context?.fullNoteText || ''}`,
+    params.fallbackLanguage
+  );
+
   const prompt = `You are a senior medical educator generating an image-based active-recall flashcard from this medical image/diagram/tracing.
 
 NOTE CONTEXT:
@@ -618,7 +702,11 @@ ${params.imageOcrText ? `Image Text/OCR Hints: ${params.imageOcrText}` : ''}
 ${avoidList}
 ${params.extraInstruction ? `\nUSER REFINEMENT INSTRUCTION: ${params.extraInstruction}` : ''}
 
-REQUIREMENTS:
+CRITICAL LANGUAGE RULE:
+- Match the language of any text inside the image, its caption/OCR, or the note context${detectedLang ? ` (detected language: ${detectedLang})` : ''}.
+- Write EVERY output field (clinicalVignette, front, back, explanation, additionalContextNote, suggestedTopic, suggestedTags) in that EXACT SAME language (e.g., Spanish if the image text or note is in Spanish). Do not translate to English unless explicitly asked.
+
+MEDICAL REQUIREMENTS:
 - Formulate a focused medical-school-level question asking the student to identify an anatomical structure, ECG rhythm/abnormality, radiologic finding, pathophysiologic mechanism, or clinical correlate shown in this image.
 - Distinguish objective visible features in the image from clinical interpretation, and never claim definitive patient diagnosis.
 - Provide a crisp direct answer on the back plus a thorough educational explanation.
@@ -634,9 +722,7 @@ REQUIREMENTS:
     clinicalVignette: res.clinicalVignette?.trim() || '',
     explanation: res.explanation?.trim() || '',
     noteBasis: res.noteBasis || 'mixed',
-    additionalContextNote:
-      res.additionalContextNote?.trim() ||
-      'Educational visual interpretation; verify clinically for patient care.',
+    additionalContextNote: res.additionalContextNote?.trim() || '',
     topic: res.suggestedTopic?.trim() || params.context?.topic || 'Visual Medical Concept',
     tags:
       Array.isArray(res.suggestedTags) && res.suggestedTags.length > 0
