@@ -66,7 +66,11 @@ import {
   exportNoteToPDF,
   exportNoteToTXT,
 } from '../utils/exportImport';
-import { formatKeyCombo } from '../utils/shortcuts';
+import {
+  formatKeyCombo,
+  SECONDARY_HIGHLIGHT_COMBO,
+  SECONDARY_TEXT_COLOR_COMBO,
+} from '../utils/shortcuts';
 import { MedicalSymbolsPopover } from './MedicalToolkitModals';
 import { PageLayoutPopover } from './PageLayoutPopover';
 import { SpacingPanel } from './SpacingPanel';
@@ -181,7 +185,21 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
     null | 'spacing' | 'symbols' | 'colors' | 'export' | 'more' | 'table' | 'layout' | 'spellcheck' | 'docInfo'
   >(null);
   const [newTag, setNewTag] = useState('');
+  const [lastUsedTextColor, setLastUsedTextColor] = useState<string>(
+    () => settings.shortcuts.find((s) => s.type === 'text' && s.color !== 'inherit')?.color || '#2563EB'
+  );
+  const [lastUsedHighlightColor, setLastUsedHighlightColor] = useState<string>(
+    () => settings.shortcuts.find((s) => s.type === 'highlight')?.color || '#FEF08A'
+  );
   const headerRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (activeTextColor) setLastUsedTextColor(activeTextColor);
+  }, [activeTextColor]);
+
+  useEffect(() => {
+    if (activeHighlightColor) setLastUsedHighlightColor(activeHighlightColor);
+  }, [activeHighlightColor]);
 
   useEffect(() => {
     if (!openPopover) return;
@@ -480,56 +498,84 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         )}
 
         {/* Active Color & Highlight Quick Buttons + Shortcuts Popover */}
-        {vis.colorStatus && (
+        {vis.colorStatus && (() => {
+          const matchedTextSc = settings.shortcuts.find(
+            (s) => s.type === 'text' && s.color === (activeTextColor || lastUsedTextColor)
+          );
+          const matchedHlSc = settings.shortcuts.find(
+            (s) => s.type === 'highlight' && s.color === (activeHighlightColor || lastUsedHighlightColor)
+          );
+          const textColorShortcutText = matchedTextSc
+            ? `${formatKeyCombo(SECONDARY_TEXT_COLOR_COMBO)} · ${formatKeyCombo(matchedTextSc.keyCombo)}`
+            : formatKeyCombo(SECONDARY_TEXT_COLOR_COMBO);
+          const highlightShortcutText = matchedHlSc
+            ? `${formatKeyCombo(SECONDARY_HIGHLIGHT_COMBO)} · ${formatKeyCombo(matchedHlSc.keyCombo)}`
+            : formatKeyCombo(SECONDARY_HIGHLIGHT_COMBO);
+
+          return (
           <div className="relative flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                const defaultColor =
-                  settings.shortcuts.find((s) => s.type === 'text' && s.color !== 'inherit')?.color ||
-                  '#DC2626';
-                onApplyTextColor(activeTextColor ? null : defaultColor);
-              }}
-              className={btnCls(Boolean(activeTextColor))}
-              title="Toggle text color (ALT+W..Y)"
-            >
-              <span className="flex flex-col items-center leading-none">
-                <span className="text-[12px] font-bold leading-none">A</span>
-                <span
-                  className="w-3.5 h-[3px] rounded-full mt-0.5"
-                  style={{ backgroundColor: activeTextColor || '#DC2626' }}
-                />
+            <div className="relative group/tc">
+              <button
+                type="button"
+                onClick={() => {
+                  onApplyTextColor(activeTextColor ? null : lastUsedTextColor);
+                }}
+                className={btnCls(Boolean(activeTextColor))}
+                title={`Text Color (${textColorShortcutText})`}
+                aria-label={`Text Color (${textColorShortcutText})`}
+              >
+                <span className="flex flex-col items-center leading-none">
+                  <span className="text-[12px] font-bold leading-none">A</span>
+                  <span
+                    className="w-3.5 h-[3px] rounded-full mt-0.5"
+                    style={{ backgroundColor: activeTextColor || lastUsedTextColor }}
+                  />
+                </span>
+              </button>
+              <span className="pointer-events-none opacity-0 group-hover/tc:opacity-100 group-focus-within/tc:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-1.5 z-50 px-2 py-1 rounded-md bg-neutral-900 dark:bg-neutral-800 text-white text-[10px] font-medium whitespace-nowrap shadow-md">
+                Text Color · {textColorShortcutText}
               </span>
-            </button>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                const defaultHl =
-                  settings.shortcuts.find((s) => s.type === 'highlight')?.color || '#FEF08A';
-                onApplyHighlightColor(activeHighlightColor ? null : defaultHl);
-              }}
-              className={btnCls(Boolean(activeHighlightColor))}
-              title="Toggle highlight (ALT+1..6)"
-            >
-              <span className="flex flex-col items-center leading-none">
-                <Highlighter className="w-3.5 h-3.5" />
-                <span
-                  className="w-3.5 h-[3px] rounded-full mt-0.5"
-                  style={{ backgroundColor: activeHighlightColor || '#FEF08A' }}
-                />
+            <div className="relative group/hl">
+              <button
+                type="button"
+                onClick={() => {
+                  onApplyHighlightColor(activeHighlightColor ? null : lastUsedHighlightColor);
+                }}
+                className={btnCls(Boolean(activeHighlightColor))}
+                title={`Highlight (${highlightShortcutText})`}
+                aria-label={`Highlight (${highlightShortcutText})`}
+              >
+                <span className="flex flex-col items-center leading-none">
+                  <Highlighter className="w-3.5 h-3.5" />
+                  <span
+                    className="w-3.5 h-[3px] rounded-full mt-0.5"
+                    style={{ backgroundColor: activeHighlightColor || lastUsedHighlightColor }}
+                  />
+                </span>
+              </button>
+              <span className="pointer-events-none opacity-0 group-hover/hl:opacity-100 group-focus-within/hl:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-1.5 z-50 px-2 py-1 rounded-md bg-neutral-900 dark:bg-neutral-800 text-white text-[10px] font-medium whitespace-nowrap shadow-md">
+                Highlight · {highlightShortcutText}
               </span>
-            </button>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => setOpenPopover(openPopover === 'colors' ? null : 'colors')}
-              className="px-1.5 py-1 rounded-md border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1 text-xs"
-              title="Text & Highlight Colors (ALT+Q..Y, ALT+1..6)"
-            >
-              <Palette className="w-3.5 h-3.5" />
-              <ChevronDown className="w-3 h-3 opacity-60" />
-            </button>
+            <div className="relative group/pal">
+              <button
+                type="button"
+                onClick={() => setOpenPopover(openPopover === 'colors' ? null : 'colors')}
+                className="px-1.5 py-1 rounded-md border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1 text-xs"
+                title={`Colors & Shortcuts (${formatKeyCombo(SECONDARY_TEXT_COLOR_COMBO)}, ${formatKeyCombo(SECONDARY_HIGHLIGHT_COMBO)})`}
+              >
+                <Palette className="w-3.5 h-3.5" />
+                <ChevronDown className="w-3 h-3 opacity-60" />
+              </button>
+              {openPopover !== 'colors' && (
+                <span className="pointer-events-none opacity-0 group-hover/pal:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-1.5 z-50 px-2 py-1 rounded-md bg-neutral-900 dark:bg-neutral-800 text-white text-[10px] font-medium whitespace-nowrap shadow-md">
+                  Colors · {formatKeyCombo(SECONDARY_TEXT_COLOR_COMBO)} / {formatKeyCombo(SECONDARY_HIGHLIGHT_COMBO)}
+                </span>
+              )}
+            </div>
 
             {openPopover === 'colors' && (
               <div
@@ -615,7 +661,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {vis.alignment && (
           <>

@@ -84,6 +84,7 @@ export default function App() {
         if (eventMatchesCombo(e, cmd.keyCombo)) {
           e.preventDefault();
           e.stopPropagation();
+          e.stopImmediatePropagation?.();
           if (cmd.id === 'commandPalette') {
             setCommandPaletteOpen(true);
           } else if (cmd.id === 'quickCapture') {
@@ -118,11 +119,12 @@ export default function App() {
       // Fallback Cmd/Ctrl+K always opens Command Palette
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        e.stopPropagation();
         setCommandPaletteOpen(true);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
   }, [
     settings.commandShortcuts,
     distractionFree,

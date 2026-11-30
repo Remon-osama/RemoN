@@ -3,6 +3,24 @@ import type { ColorShortcut, KeyCombo } from '../types/remonote';
 export const IS_MAC =
   typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/i.test(navigator.platform);
 
+export const SECONDARY_HIGHLIGHT_COMBO: KeyCombo = {
+  code: 'KeyH',
+  key: 'H',
+  alt: true,
+  ctrl: false,
+  shift: false,
+  meta: false,
+};
+
+export const SECONDARY_TEXT_COLOR_COMBO: KeyCombo = {
+  code: 'KeyC',
+  key: 'C',
+  alt: true,
+  ctrl: false,
+  shift: false,
+  meta: false,
+};
+
 export function formatKeyCombo(combo: KeyCombo): string {
   const parts: string[] = [];
   if (combo.ctrl) parts.push(IS_MAC ? 'Ctrl' : 'CTRL');

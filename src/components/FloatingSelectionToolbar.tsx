@@ -13,6 +13,11 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { CopiedFormatStyle } from '../types/remonote';
+import {
+  formatKeyCombo,
+  SECONDARY_HIGHLIGHT_COMBO,
+  SECONDARY_TEXT_COLOR_COMBO,
+} from '../utils/shortcuts';
 
 interface Props {
   editor: Editor;
@@ -195,23 +200,33 @@ export function FloatingSelectionToolbar({
 
         <div className="w-px h-4 bg-neutral-200 dark:bg-neutral-700 mx-0.5" />
 
-        <button
-          type="button"
-          onClick={() => setOpenMenu(openMenu === 'color' ? null : 'color')}
-          className={`p-1 rounded ${openMenu === 'color' ? 'bg-neutral-100 dark:bg-neutral-800' : 'hover:bg-neutral-100 dark:hover:bg-neutral-800'}`}
-          title="Text color"
-        >
-          <Palette className="w-3.5 h-3.5" />
-        </button>
+        <div className="relative group/ftc">
+          <button
+            type="button"
+            onClick={() => setOpenMenu(openMenu === 'color' ? null : 'color')}
+            className={`p-1 rounded ${openMenu === 'color' ? 'bg-neutral-100 dark:bg-neutral-800' : 'hover:bg-neutral-100 dark:hover:bg-neutral-800'}`}
+            title={`Text color (${formatKeyCombo(SECONDARY_TEXT_COLOR_COMBO)})`}
+          >
+            <Palette className="w-3.5 h-3.5" />
+          </button>
+          <span className="pointer-events-none opacity-0 group-hover/ftc:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 bottom-full mb-1.5 z-50 px-2 py-0.5 rounded bg-neutral-900 dark:bg-neutral-800 text-white text-[10px] font-medium whitespace-nowrap shadow-md">
+            {formatKeyCombo(SECONDARY_TEXT_COLOR_COMBO)}
+          </span>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => setOpenMenu(openMenu === 'highlight' ? null : 'highlight')}
-          className={`p-1 rounded ${openMenu === 'highlight' ? 'bg-neutral-100 dark:bg-neutral-800' : 'hover:bg-neutral-100 dark:hover:bg-neutral-800'}`}
-          title="Highlight color"
-        >
-          <Highlighter className="w-3.5 h-3.5" />
-        </button>
+        <div className="relative group/fhl">
+          <button
+            type="button"
+            onClick={() => setOpenMenu(openMenu === 'highlight' ? null : 'highlight')}
+            className={`p-1 rounded ${openMenu === 'highlight' ? 'bg-neutral-100 dark:bg-neutral-800' : 'hover:bg-neutral-100 dark:hover:bg-neutral-800'}`}
+            title={`Highlight color (${formatKeyCombo(SECONDARY_HIGHLIGHT_COMBO)})`}
+          >
+            <Highlighter className="w-3.5 h-3.5" />
+          </button>
+          <span className="pointer-events-none opacity-0 group-hover/fhl:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 bottom-full mb-1.5 z-50 px-2 py-0.5 rounded bg-neutral-900 dark:bg-neutral-800 text-white text-[10px] font-medium whitespace-nowrap shadow-md">
+            {formatKeyCombo(SECONDARY_HIGHLIGHT_COMBO)}
+          </span>
+        </div>
 
         <button
           type="button"

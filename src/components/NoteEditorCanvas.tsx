@@ -52,7 +52,12 @@ import {
 } from '../utils/backlinks';
 import { cleanExternalHTML, isMessyExternalHTML } from '../utils/clipboardCleaner';
 import { exportNoteToPDF } from '../utils/exportImport';
-import { eventMatchesCombo, formatKeyCombo } from '../utils/shortcuts';
+import {
+  eventMatchesCombo,
+  formatKeyCombo,
+  SECONDARY_HIGHLIGHT_COMBO,
+  SECONDARY_TEXT_COLOR_COMBO,
+} from '../utils/shortcuts';
 import {
   bilingualSpellchecker,
   type SpellLang,
@@ -264,10 +269,18 @@ export const NoteEditorCanvas: React.FC<{
 
   const activeTextColorRef = useRef<string | null>(null);
   const activeHighlightRef = useRef<string | null>(null);
+  const lastTextColorRef = useRef<string>(
+    settings.shortcuts.find((s) => s.type === 'text' && s.color !== 'inherit')?.color || '#2563EB'
+  );
+  const lastHighlightColorRef = useRef<string>(
+    settings.shortcuts.find((s) => s.type === 'highlight')?.color || '#FEF08A'
+  );
   const placeholderRef = useRef<string>(t.editorPlaceholder);
   const spellCountCallbackRef = useRef<(c: number) => void>(() => {});
   activeTextColorRef.current = activeTextColor;
   activeHighlightRef.current = activeHighlightColor;
+  if (activeTextColor) lastTextColorRef.current = activeTextColor;
+  if (activeHighlightColor) lastHighlightColorRef.current = activeHighlightColor;
   placeholderRef.current = t.editorPlaceholder;
   spellCountCallbackRef.current = (c: number) => setSpellErrorCount(c);
 
@@ -584,6 +597,7 @@ export const NoteEditorCanvas: React.FC<{
       editor.chain().focus().unsetColor().run();
       return;
     }
+    lastTextColorRef.current = color;
     if (editor.state.selection.empty && editor.isActive('textStyle', { color })) {
       setActiveTextColor(null);
       editor.chain().focus().unsetColor().run();
@@ -600,6 +614,7 @@ export const NoteEditorCanvas: React.FC<{
       editor.chain().focus().unsetHighlight().run();
       return;
     }
+    lastHighlightColorRef.current = color;
     if (editor.isActive('highlight', { color })) {
       setActiveHighlightColor(null);
       editor.chain().focus().unsetHighlight().run();
@@ -683,18 +698,21 @@ export const NoteEditorCanvas: React.FC<{
         }
       }
 
-      if (isPlainInput || !editor) return;
+      if (isPlainInput || !editor || reviewMode) return;
+      if (target?.closest('[role="dialog"]')) return;
 
       for (const cmd of settings.commandShortcuts || []) {
         if (cmd.id === 'openAiAssistant' && eventMatchesCombo(e, cmd.keyCombo)) {
           e.preventDefault();
           e.stopPropagation();
+          e.stopImmediatePropagation?.();
           openAiAssistant({ context: buildCurrentAiContext() });
           return;
         }
         if (cmd.id === 'generateFlashcard' && eventMatchesCombo(e, cmd.keyCombo)) {
           e.preventDefault();
           e.stopPropagation();
+          e.stopImmediatePropagation?.();
           triggerAiFlashcardFromEditor();
           return;
         }
@@ -704,20 +722,46 @@ export const NoteEditorCanvas: React.FC<{
         if (eventMatchesCombo(e, sc.keyCombo)) {
           e.preventDefault();
           e.stopPropagation();
-          if (sc.type === 'text') {
-            applyTextColor(sc.color === 'inherit' ? null : sc.color);
-          } else {
-            applyHighlightColor(sc.color);
+          e.stopImmediatePropagation?.();
+          if (!e.repeat) {
+            if (sc.type === 'text') {
+              applyTextColor(sc.color === 'inherit' ? null : sc.color);
+            } else {
+              applyHighlightColor(sc.color);
+            }
           }
           return;
         }
       }
+
+      // Secondary quick shortcuts: Alt + H (highlight) & Alt + C (text color)
+      if (eventMatchesCombo(e, SECONDARY_HIGHLIGHT_COMBO)) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation?.();
+        if (!e.repeat) {
+          applyHighlightColor(editor.isActive('highlight') ? null : lastHighlightColorRef.current);
+        }
+        return;
+      }
+
+      if (eventMatchesCombo(e, SECONDARY_TEXT_COLOR_COMBO)) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation?.();
+        if (!e.repeat) {
+          const hasColor = Boolean(editor.getAttributes('textStyle').color);
+          applyTextColor(hasColor ? null : lastTextColorRef.current);
+        }
+        return;
+      }
     };
 
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keydown', onKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
   }, [
     editor,
+    reviewMode,
     settings.shortcuts,
     settings.commandShortcuts,
     focusedPane,
